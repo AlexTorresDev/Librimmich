@@ -1,4 +1,4 @@
-import { h, icon, fmtDateTime, placeOf, toast } from './util.js';
+import { h, icon, fmtDateTime, placeOf, toast, releaseVideos } from './util.js';
 import { thumbUrl, originalUrl, videoUrl, personUrl, assetDetail, isVideo, isLivePhoto } from './api.js';
 import { startSlideshow } from './slideshow.js';
 import { addBaseLayer, pinIcon } from './maputil.js';
@@ -57,7 +57,7 @@ export function openViewer(list, index) {
   // ---------- Live Photos ----------
   // A Live Photo is a still plus a short motion clip. With Live on, the clip plays once over the still; off, you just see the still.
   function stopLive() {
-    if (liveVid) { liveVid.pause(); liveVid.remove(); liveVid = null; }
+    if (liveVid) { releaseVideos(liveVid.parentNode); liveVid.remove(); liveVid = null; }
     liveStartedFor = null;
   }
   function playLive(a) {
@@ -178,6 +178,7 @@ export function openViewer(list, index) {
     counter.textContent = `${i + 1} of ${list.length}`;
     stage.replaceChildren();
     stopLive();
+    releaseVideos(stage); // the previous item's video must stop downloading, not just disappear
     zoomEl = null; hiImg = null; origTried = false;
     resetZoom(false);
     if (!a.type) {
@@ -285,6 +286,7 @@ export function openViewer(list, index) {
 
   function close() {
     document.removeEventListener('keydown', onKey);
+    releaseVideos(el);
     miniMap?.remove(); miniMap = null;
     el.classList.add('closing');
     setTimeout(() => el.remove(), 180);

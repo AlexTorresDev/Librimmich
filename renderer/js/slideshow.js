@@ -1,4 +1,4 @@
-import { h, icon, shuffle, fmtDay, assetDate, placeOf, parseDuration, toast } from './util.js';
+import { h, icon, shuffle, fmtDay, assetDate, placeOf, parseDuration, toast, releaseVideos } from './util.js';
 import { thumbUrl, videoUrl, isVideo, fetchMany, assetDetail } from './api.js';
 import { createMusic } from './music.js';
 import { exportMemory } from './export.js';
@@ -124,6 +124,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     const back = layers[front];
     front = 1 - front;
     const next = layers[front];
+    releaseVideos(next);
     next.replaceChildren();
     next.classList.remove('out');
     music?.setDuck?.(false);
@@ -157,7 +158,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     });
     setTimeout(() => {
       if (back.classList.contains('on')) return;
-      back.classList.add('instant'); back.classList.remove('out'); back.replaceChildren();
+      back.classList.add('instant'); back.classList.remove('out'); releaseVideos(back); back.replaceChildren();
       requestAnimationFrame(() => back.classList.remove('instant'));
     }, opts.transition === 'none' ? 50 : 1900);
     const parts = [placeOf(a), a.fileCreatedAt ? fmtDay(assetDate(a)) : ''].filter(Boolean);
@@ -228,6 +229,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     if (stopped) return;
     stopped = true;
     clearTimeout(timer); clearTimeout(hideT); clearTimeout(nowT); clearInterval(watchdog);
+    releaseVideos(el);
     document.removeEventListener('keydown', onKey);
     music?.stop();
     el.classList.remove('open');

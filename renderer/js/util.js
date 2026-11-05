@@ -57,6 +57,12 @@ const P = {
 export const icon = (name, size = 18) =>
   `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;
 
+// Removing a <video> from the page does NOT stop its download: it keeps pulling data (and holding one of the few
+// connections allowed per server) until it is garbage-collected. Always call this before dropping video elements.
+export function releaseVideos(root) {
+  root?.querySelectorAll?.('video').forEach((v) => { try { v.pause(); v.removeAttribute('src'); v.load(); } catch { /* ignore */ } });
+}
+
 export const shuffle = (arr) => {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {

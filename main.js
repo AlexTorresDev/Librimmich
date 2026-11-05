@@ -349,10 +349,28 @@ app.whenReady().then(() => {
         const headers = { 'x-api-key': settings.apiKey };
         const range = req.headers.get('range');
         if (range) headers.Range = range;
-        const res = await net.fetch(base() + '/api' + target, { headers });
+        // When the page lets go of the video (element removed, src cleared, user closed the viewer) the upstream
+        // download MUST be cancelled too. If it isn't, the server keeps streaming into a connection nobody reads, and
+        // after a handful of those Chromium's per-server connection limit is used up: thumbnails and lists then wait forever.
+        const ac = new AbortController();
+        if (req.signal) { if (req.signal.aborted) ac.abort(); else req.signal.addEventListener('abort', () => ac.abort(), { once: true }); }
+        const res = await net.fetch(base() + '/api' + target, { headers, signal: ac.signal });
         const h = new Headers(res.headers);
         h.set('Access-Control-Allow-Origin', '*');
-        return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+        let body = null;
+        if (res.body) {
+          const reader = res.body.getReader();
+          body = new ReadableStream({
+            async pull(controller) {
+              try {
+                const { done, value } = await reader.read();
+                if (done) controller.close(); else controller.enqueue(value);
+              } catch (e) { try { controller.error(e); } catch { /* already closed */ } }
+            },
+            cancel() { ac.abort(); },                       // the consumer hung up: close the upstream connection
+          });
+        }
+        return new Response(body, { status: res.status, statusText: res.statusText, headers: h });
       }
       const key = hash(target);
       const hit = await thumbRead(key);
