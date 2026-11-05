@@ -1,0 +1,197 @@
+import { $, h, icon, toast } from './util.js';
+import { photosView, mediaView, albumsView, albumView, peopleView, personView } from './views/library.js';
+import { TRANSITIONS } from './slideshow.js';
+import { searchView, parseSearchArg, searchHref, loadSaved } from './views/search.js';
+import { placesView, placeView } from './views/places.js';
+import { memoriesView, memoryView } from './views/memories.js';
+
+const NAV = [
+  ['photos', 'Library', '#/photos'],
+  ['memories', 'Memories', '#/memories'],
+  ['albums', 'Albums', '#/albums'],
+  ['people', 'People', '#/people'],
+  ['places', 'Places', '#/places'],
+  ['search', 'Search', '#/search'],
+  ['_', 'Media'],
+  ['heart', 'Favorites', '#/favorites'],
+  ['film', 'Videos', '#/videos'],
+  ['screenshot', 'Screenshots', '#/screenshots'],
+  ['clock', 'Recently Added', '#/recent'],
+];
+
+const ROUTES = [
+  [/^#\/photos$/, (el) => photosView(el)],
+  [/^#\/favorites$/, (el) => photosView(el, { favorites: true })],
+  [/^#\/videos$/, (el) => mediaView(el, 'videos')],
+  [/^#\/screenshots$/, (el) => mediaView(el, 'screenshots')],
+  [/^#\/recent$/, (el) => mediaView(el, 'recent')],
+  [/^#\/memories$/, (el) => memoriesView(el)],
+  [/^#\/memories\/(.+)$/, (el, [id]) => memoryView(el, { id })],
+  [/^#\/albums$/, (el) => albumsView(el)],
+  [/^#\/albums\/([\w-]+)$/, (el, [id]) => albumView(el, { id })],
+  [/^#\/people$/, (el) => peopleView(el)],
+  [/^#\/people\/([\w-]+)$/, (el, [id]) => personView(el, { id })],
+  [/^#\/places$/, (el) => placesView(el)],
+  [/^#\/place\/([^/]*)\/([^/]*)$/, (el, [country, city]) => placeView(el, { country, city })],
+  [/^#\/search(?:\/(.*))?$/, (el, [arg]) => searchView(el, { f: parseSearchArg(arg) })],
+];
+
+const content = $('#content');
+let current = null;
+let navToken = 0;
+
+function buildChrome() {
+  const nav = $('#nav');
+  nav.replaceChildren(...NAV.map(([ic, label, href]) => ic === '_'
+    ? h('div', { class: 'nav-label' }, label)
+    : h('a', { class: 'nav-item', href, 'data-href': href, html: `${icon(ic, 18)}<span>${label}</span>` })));
+  drawSavedNav();
+  window.addEventListener('savedsearches', drawSavedNav);
+  window.bridge.onOffline((off) => $('#offline').classList.toggle('on', off));
+  $('#settings-btn').innerHTML = `${icon('gear', 18)}<span>Settings</span>`;
+  $('#settings-btn').onclick = () => showSettings();
+  $('#back-btn').innerHTML = icon('back', 18);
+  $('#back-btn').onclick = () => history.back();
+  $('#search-icon').innerHTML = icon('search', 15);
+  $('#search-form').onsubmit = (e) => {
+    e.preventDefault();
+    const q = $('#search-input').value.trim();
+    if (q) location.hash = searchHref({ query: q });
+  };
+}
+
+function drawSavedNav() {
+  const nav = $('#nav');
+  nav.querySelectorAll('.nav-saved').forEach((n) => n.remove());
+  const anchor = nav.querySelector('[data-href="#/search"]');
+  if (!anchor) return;
+  let after = anchor;
+  for (const s of loadSaved()) {
+    const a = h('a', { class: 'nav-item nav-saved', href: searchHref(s.filter), title: s.name, html: `<span class="nav-dot"></span><span></span>` });
+    a.lastChild.textContent = s.name;
+    after.after(a);
+    after = a;
+  }
+}
+
+async function route() {
+  const hash = location.hash || '#/photos';
+  const token = ++navToken;
+  current?.destroy?.();
+  current = null;
+  content.replaceChildren();
+  content.scrollTop = 0;
+  const wrap = h('div', { class: 'page' });
+  content.append(wrap);
+
+  for (const a of document.querySelectorAll('#nav .nav-item')) {
+    const base = a.dataset.href;
+    a.classList.toggle('active', hash === base || hash.startsWith(base + '/') || (base === '#/places' && hash.startsWith('#/place/')));
+  }
+
+  for (const [re, fn] of ROUTES) {
+    const m = hash.match(re);
+    if (!m) continue;
+    try {
+      const res = await fn(wrap, m.slice(1));
+      if (token !== navToken) { res?.destroy?.(); return; }
+      current = res;
+      $('#page-title').textContent = res?.title || '';
+      $('#back-btn').style.visibility = res?.back ? 'visible' : 'hidden';
+    } catch (e) {
+      console.error('Page error:', e);
+      wrap.replaceChildren(h('div', { class: 'error' }, h('h2', {}, 'Something went wrong'), h('p', {}, e?.message || String(e)), h('pre', { class: 'err-stack' }, String(e?.stack || '').split('\n').slice(0, 4).join('\n')),
+        h('button', { class: 'btn', onclick: () => route() }, 'Try again')));
+    }
+    return;
+  }
+  location.hash = '#/photos';
+}
+
+// ---------- connection + settings ----------
+
+function field(label, input, hint) {
+  return h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
+}
+
+async function showSettings({ firstRun = false } = {}) {
+  const s = await window.bridge.getSettings();
+  const url = h('input', { type: 'url', placeholder: 'https://immich.example.com', value: s.serverUrl });
+  const key = h('input', { type: 'password', placeholder: s.hasKey ? '•••••••• (saved — leave blank to keep)' : 'Paste an API key' });
+  const secs = h('select', {}, [4, 6, 8, 12].map((n) => h('option', { value: n, selected: (s.prefs.slideSeconds || 6) === n }, `${n} seconds per photo`)));
+  const music = h('input', { type: 'checkbox', checked: s.prefs.music !== false });
+  const trans = h('select', {}, TRANSITIONS.map(([v, l]) => h('option', { value: v, selected: (s.prefs.slideTransition || 'fade') === v }, l)));
+  const capt = h('input', { type: 'checkbox', checked: s.prefs.slideCaptions !== false });
+  const vids = h('input', { type: 'checkbox', checked: s.prefs.slideVideos !== false });
+  const cacheLabel = h('small', {}, 'Calculating…');
+  window.bridge.cacheStats().then((c) => { cacheLabel.textContent = `Saved on this PC: ${((c.thumbs + c.api) / 1048576).toFixed(0)} MB of thumbnails and lists (lets the app open instantly and work offline).`; });
+  const perms = h('div', { class: 'perm-list' });
+  const ver = h('span', {}, 'Librimmich');
+  window.bridge.version().then((v) => { ver.textContent = `Librimmich v${v}`; });
+  const theme = h('select', {}, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Windows']].map(([v, l]) => h('option', { value: v, selected: (s.prefs.theme || 'dark') === v }, l)));
+  const folderLabel = h('small', {}, s.musicFolder ? `Using ${s.musicFolder}` : 'No folder chosen — a gentle generated ambient soundtrack plays instead.');
+  const msg = h('div', { class: 'form-msg' });
+
+  const card = h('form', { class: 'modal-card', onsubmit: async (e) => {
+    e.preventDefault();
+    msg.textContent = 'Connecting…';
+    try {
+      const apiKey = key.value.trim() || (s.hasKey && url.value.trim() === s.serverUrl ? null : '');
+      if (apiKey === '') throw new Error('Please enter an API key.');
+      if (apiKey) { await window.bridge.testConnection(url.value.trim(), apiKey); }
+      await window.bridge.saveSettings({ serverUrl: url.value.trim(), ...(apiKey ? { apiKey } : {}), prefs: { slideSeconds: Number(secs.value), slideTransition: trans.value, slideCaptions: capt.checked, slideVideos: vids.checked, music: music.checked, theme: theme.value } });
+      applyTheme(theme.value);
+      overlay.remove();
+      route();
+    } catch (err) { msg.textContent = err.message || String(err); }
+  } },
+    h('h2', {}, firstRun ? 'Connect to Immich' : 'Settings'),
+    firstRun ? null : h('p', { class: 'ver' }, ver),
+    firstRun ? h('p', { class: 'lead' }, 'Enter your server address and an API key (Immich → Account Settings → API Keys). Your key is stored encrypted on this PC.') : null,
+    field('Server URL', url),
+    field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),
+    h('hr'),
+    field('Slideshow speed', secs),
+    field('Slideshow transition', trans),
+    h('label', { class: 'check' }, capt, h('span', {}, 'Show captions (place and date) in slideshows')),
+    h('label', { class: 'check' }, vids, h('span', {}, 'Include videos in slideshows')),
+    field('Theme', theme),
+    h('label', { class: 'check' }, music, h('span', {}, 'Play music during slideshows')),
+    h('div', { class: 'field' }, h('button', { type: 'button', class: 'btn', html: `${icon('music', 16)} Choose music folder…`, onclick: async () => {
+      const n = await window.bridge.pickMusicFolder();
+      if (n != null) { folderLabel.textContent = n ? `Found ${n} tracks. They’ll shuffle during slideshows.` : 'No audio files found in that folder.'; }
+    } }), folderLabel),
+    firstRun ? null : h('div', { class: 'field' },
+      h('div', { class: 'row-btns' },
+        h('button', { type: 'button', class: 'btn', onclick: async () => {
+          perms.textContent = 'Checking…';
+          const res = await window.bridge.checkPermissions();
+          perms.replaceChildren(...res.map((r) => h('div', { class: `perm ${r.ok ? 'ok' : 'bad'}` }, `${r.ok ? '✓' : '✗'} ${r.name}`, r.ok ? '' : h('small', {}, ` — ${r.msg || 'HTTP ' + r.status}`))),
+            res.some((r) => !r.ok) ? h('small', {}, 'Create a new API key in Immich with all permissions enabled, then paste it above.') : '');
+        } }, 'Check API key permissions'),
+        h('button', { type: 'button', class: 'btn', onclick: async () => { await window.bridge.clearCache(); cacheLabel.textContent = 'Cache cleared.'; } }, 'Clear saved data')),
+      perms, cacheLabel),
+    msg,
+    h('div', { class: 'modal-actions' },
+      firstRun ? null : h('button', { type: 'button', class: 'btn', onclick: () => overlay.remove() }, 'Close'),
+      h('button', { type: 'submit', class: 'btn primary' }, firstRun ? 'Connect' : 'Save')));
+  const overlay = h('div', { class: 'modal' }, card);
+  $('#overlay-root').append(overlay);
+  url.focus();
+}
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t || 'dark';
+  window.bridge.setTheme?.(t || 'dark');
+}
+
+async function init() {
+  buildChrome();
+  const s = await window.bridge.getSettings();
+  applyTheme(s.prefs.theme);
+  window.addEventListener('hashchange', route);
+  if (!s.serverUrl || !s.hasKey) { showSettings({ firstRun: true }); return; }
+  route();
+}
+
+init().catch((e) => toast(e.message));

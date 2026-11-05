@@ -1,0 +1,114 @@
+export const $ = (s, r = document) => r.querySelector(s);
+
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'style' && typeof v === 'object') {
+      for (const [p, val] of Object.entries(v)) {
+        if (p.startsWith('--')) el.style.setProperty(p, val); else el.style[p] = val;
+      }
+    }
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+const P = {
+  photos: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="M21 15l-5-5L5 21"/>',
+  memories: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
+  albums: '<rect x="3" y="8" width="18" height="13" rx="2.5"/><path d="M6 8V5.5A1.5 1.5 0 017.5 4h9A1.5 1.5 0 0118 5.5V8"/>',
+  people: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>',
+  places: '<path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  heart: '<path d="M12 21s-8-5.3-8-11a4.5 4.5 0 018-2.8A4.5 4.5 0 0120 10c0 5.7-8 11-8 11z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  play: '<path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor"/>',
+  pause: '<rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/>',
+  next: '<path d="M5 5l10 7-10 7z" fill="currentColor"/><path d="M19 5v14"/>',
+  prev: '<path d="M19 5L9 12l10 7z" fill="currentColor"/><path d="M5 5v14"/>',
+  close: '<path d="M5 5l14 14M19 5L5 19"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  volume: '<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7"/>',
+  mute: '<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  shuffle: '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  video: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  film: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5l5 2.5-5 2.5z" fill="currentColor"/>',
+  screenshot: '<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+  select: '<path d="M5 3v3M3 5h3M19 3v3M21 5h-3M5 21v-3M3 19h3M19 21v-3M21 19h-3M9 5h6M9 19h6M5 9v6M19 9v6"/>',
+  flame: '<path d="M12 3s5 4 5 9a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+};
+
+export const icon = (name, size = 18) =>
+  `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;
+
+export const shuffle = (arr) => {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+export const assetDate = (a) => new Date(a.localDateTime || a.fileCreatedAt || a.createdAt);
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const monthName = (d) => MONTHS[d.getUTCMonth()];
+// Immich's localDateTime is wall-clock time stored as if it were UTC, so read it with UTC getters.
+export const monthKey = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth()).padStart(2, '0')}`;
+export const monthLabel = (d) => `${monthName(d)} ${d.getUTCFullYear()}`;
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const dayLabel = (d) => `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${monthName(d)} ${d.getUTCFullYear()}`;
+export const fmtDay = (d) => `${d.getUTCDate()} ${monthName(d)} ${d.getUTCFullYear()}`;
+export const fmtDateTime = (a) => {
+  const d = assetDate(a);
+  const hh = String(d.getUTCHours()).padStart(2, '0'), mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${fmtDay(d)} · ${hh}:${mm}`;
+};
+
+export function fmtRange(a, b) {
+  if (!a) return '';
+  if (!b || monthKey(a) === monthKey(b)) {
+    if (!b || a.getUTCDate() === b.getUTCDate()) return fmtDay(a);
+    return `${a.getUTCDate()}–${b.getUTCDate()} ${monthName(a)} ${a.getUTCFullYear()}`;
+  }
+  if (a.getUTCFullYear() === b.getUTCFullYear()) return `${a.getUTCDate()} ${monthName(a).slice(0, 3)} – ${b.getUTCDate()} ${monthName(b).slice(0, 3)} ${a.getUTCFullYear()}`;
+  return `${monthLabel(a)} – ${monthLabel(b)}`;
+}
+
+export const placeOf = (a) => {
+  const e = a.exifInfo || {};
+  return [e.city, e.country].filter(Boolean).join(', ');
+};
+
+export const parseDuration = (s) => {
+  if (!s) return 0;
+  const p = String(s).split(':').map(Number);
+  if (p.length < 3 || p.some(Number.isNaN)) return 0;
+  return p[0] * 3600 + p[1] * 60 + p[2];
+};
+export const fmtDuration = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+export function toast(msg) {
+  const t = h('div', { class: 'toast' }, msg);
+  document.body.append(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 3200);
+}

@@ -1,0 +1,214 @@
+import { h, icon, shuffle, fmtDay, assetDate, placeOf, parseDuration } from './util.js';
+import { thumbUrl, videoUrl, isVideo, fetchMany } from './api.js';
+import { createMusic } from './music.js';
+
+let active = null;
+
+export const TRANSITIONS = [['fade', 'Crossfade'], ['slide', 'Slide'], ['zoom', 'Zoom in'], ['none', 'Cut']];
+
+/**
+ * Full-screen shuffled slideshow with Ken Burns motion, transitions and a soundtrack.
+ * Pass `assets` directly, or `filter` to pull a collection from the server.
+ */
+export async function startSlideshow({ title, subtitle = '', assets, filter, interval }) {
+  if (active) active.stop();
+  const settings = await window.bridge.getSettings();
+  const prefs = settings.prefs || {};
+  const opts = {
+    secs: interval || prefs.slideSeconds || 6,
+    transition: prefs.slideTransition || 'fade',
+    captions: prefs.slideCaptions !== false,
+    videos: prefs.slideVideos !== false,
+  };
+  const musicOn = prefs.music !== false;
+  const persist = () => window.bridge.saveSettings({ prefs: { slideSeconds: opts.secs, slideTransition: opts.transition, slideCaptions: opts.captions, slideVideos: opts.videos } });
+
+  const root = document.getElementById('overlay-root');
+  const titleEl = h('div', { class: 'ss-title' }, h('b', {}, title || ''), subtitle ? h('span', {}, subtitle) : null);
+  const caption = h('div', { class: 'ss-caption' });
+  const now = h('div', { class: 'ss-now' });
+  const trackEl = h('span', { class: 'ss-track' });
+  const layers = [h('div', { class: 'ss-layer' }), h('div', { class: 'ss-layer' })];
+  const playBtn = h('button', { class: 'icon-btn big', html: icon('pause', 22), title: 'Pause (Space)' });
+  const muteBtn = h('button', { class: 'icon-btn', html: icon('volume'), title: 'Mute music (M)' });
+  const optBtn = h('button', { class: 'icon-btn', html: icon('gear', 18), title: 'Slideshow options' });
+  const loading = h('div', { class: 'ss-loading' }, 'Shuffling…');
+  const pop = h('div', { class: 'ss-pop' });
+  const el = h('div', { class: `slideshow tr-${opts.transition}${opts.captions ? '' : ' no-captions'}` },
+    ...layers, loading, titleEl, caption, now,
+    h('div', { class: 'ss-controls' },
+      h('button', { class: 'icon-btn', html: icon('prev', 20), title: 'Previous (←)', onclick: () => step(-1) }),
+      playBtn,
+      h('button', { class: 'icon-btn', html: icon('next', 20), title: 'Next (→)', onclick: () => step(1) }),
+      h('span', { class: 'ss-sep' }),
+      muteBtn, optBtn, trackEl),
+    pop,
+    h('button', { class: 'icon-btn ss-close', html: icon('close', 20), title: 'Close (Esc)', onclick: () => stop() }));
+  root.append(el);
+  requestAnimationFrame(() => el.classList.add('open'));
+
+  let music = null;
+  let all = [];
+  let queue = [], pos = -1, front = 0, timer = null, paused = false, muted = false, stopped = false, hideT = null, nowT = null;
+
+  const pool = () => (opts.videos ? all : all.filter((a) => !isVideo(a))) ;
+
+  try {
+    if (!assets) assets = await fetchMany(filter, 1200);
+  } catch (e) {
+    loading.textContent = `Couldn’t load: ${e.message}`;
+    setTimeout(stop, 2500);
+  }
+  if (stopped) return;
+  all = assets || [];
+  if (!pool().length) { loading.textContent = 'Nothing to show.'; setTimeout(stop, 1800); return; }
+  queue = shuffle(pool());
+
+  function nowPlaying(text) {
+    clearTimeout(nowT);
+    now.replaceChildren(h('span', { html: icon('music', 14) }), h('span', {}, text));
+    now.classList.add('in');
+    nowT = setTimeout(() => now.classList.remove('in'), 6000);
+  }
+
+  if (musicOn) {
+    try {
+      music = await createMusic();
+      if (music.kind === 'folder') music.onTrack = (n) => { trackEl.textContent = `♪ ${n}`; nowPlaying(n); };
+      music.start();
+      if (music.kind !== 'folder') { trackEl.textContent = `♪ ${music.label}`; nowPlaying(music.label); }
+    } catch { /* audio unavailable */ }
+  } else { muteBtn.disabled = true; trackEl.textContent = 'Music off'; }
+
+  function load(a) {
+    return new Promise((res) => {
+      if (isVideo(a)) { res(null); return; }
+      const img = new Image();
+      img.src = thumbUrl(a.id, 'preview');
+      img.onload = () => res(img);
+      img.onerror = () => res(undefined);
+    });
+  }
+
+  async function show(a, dir = 1) {
+    clearTimeout(timer);
+    const img = await load(a);
+    if (stopped) return;
+    if (img === undefined) return advance(dir);
+    loading.remove();
+    const back = layers[front];
+    front = 1 - front;
+    const next = layers[front];
+    next.replaceChildren();
+    next.classList.remove('out');
+    music?.setDuck?.(false);
+    let dur = opts.secs * 1000;
+    if (isVideo(a)) {
+      const v = h('video', { src: videoUrl(a.id), autoplay: true, class: 'ss-fg', playsinline: true });
+      v.muted = muted;
+      next.append(v);
+      v.addEventListener('ended', () => { if (!paused) advance(1); });
+      v.addEventListener('loadedmetadata', () => { if (v.duration > 0) music?.setDuck?.(true); });
+      dur = Math.min(Math.max(parseDuration(a.duration) * 1000 + 800, 4000), 45000);
+    } else {
+      next.append(h('img', { src: img.src, class: 'ss-bg' }), h('img', { src: img.src, class: 'ss-fg kb', style: kenBurns(opts.secs) }));
+    }
+    requestAnimationFrame(() => {
+      next.classList.add('on');
+      if (back.classList.contains('on')) { back.classList.remove('on'); back.classList.add('out'); }
+    });
+    setTimeout(() => {
+      if (back.classList.contains('on')) return;
+      back.classList.add('instant'); back.classList.remove('out'); back.replaceChildren();
+      requestAnimationFrame(() => back.classList.remove('instant'));
+    }, opts.transition === 'none' ? 50 : 1900);
+    const parts = [placeOf(a), a.fileCreatedAt ? fmtDay(assetDate(a)) : ''].filter(Boolean);
+    caption.classList.remove('in');
+    setTimeout(() => { caption.textContent = parts.join('  ·  '); caption.classList.add('in'); }, 400);
+    const nx = queue[(pos + 1) % queue.length];
+    if (nx && !isVideo(nx)) new Image().src = thumbUrl(nx.id, 'preview');
+    if (!paused) timer = setTimeout(() => advance(1), dur);
+  }
+
+  function advance(dir) {
+    pos += dir;
+    if (pos >= queue.length) { queue = shuffle(pool()); pos = 0; }
+    if (pos < 0) pos = queue.length - 1;
+    show(queue[pos], dir);
+  }
+  const step = (d) => advance(d);
+
+  function togglePause() {
+    paused = !paused;
+    playBtn.innerHTML = icon(paused ? 'play' : 'pause', 22);
+    el.querySelectorAll('video').forEach((v) => (paused ? v.pause() : v.play()));
+    if (paused) clearTimeout(timer); else timer = setTimeout(() => advance(1), 1500);
+  }
+  function toggleMute() {
+    muted = !muted;
+    muteBtn.innerHTML = icon(muted ? 'mute' : 'volume');
+    music?.setMuted?.(muted);
+    el.querySelectorAll('video').forEach((v) => (v.muted = muted));
+  }
+
+  // ----- options popover -----
+  function buildPop() {
+    const sel = (label, value, options, onchange) => h('label', { class: 'pop-row' }, h('span', {}, label),
+      h('select', { onchange: (e) => onchange(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value) }, l))));
+    const chk = (label, value, onchange) => h('label', { class: 'pop-row' }, h('span', {}, label),
+      h('input', { type: 'checkbox', checked: value, onchange: (e) => onchange(e.target.checked) }));
+    pop.replaceChildren(
+      sel('Transition', opts.transition, TRANSITIONS, (v) => { opts.transition = v; el.className = el.className.replace(/tr-\w+/, `tr-${v}`); persist(); }),
+      sel('Time per photo', opts.secs, [4, 6, 8, 12].map((n) => [n, `${n} seconds`]), (v) => { opts.secs = Number(v); persist(); }),
+      chk('Show captions', opts.captions, (v) => { opts.captions = v; el.classList.toggle('no-captions', !v); persist(); }),
+      chk('Include videos', opts.videos, (v) => { opts.videos = v; queue = shuffle(pool()); pos = -1; persist(); }));
+  }
+  buildPop();
+  optBtn.onclick = (ev) => { ev.stopPropagation(); pop.classList.toggle('open'); };
+  el.addEventListener('click', (ev) => { if (!pop.contains(ev.target)) pop.classList.remove('open'); });
+
+  function poke() {
+    el.classList.add('awake');
+    clearTimeout(hideT);
+    hideT = setTimeout(() => { if (!pop.classList.contains('open')) el.classList.remove('awake'); }, 2800);
+  }
+
+  function onKey(ev) {
+    poke();
+    if (ev.key === 'Escape') { if (pop.classList.contains('open')) pop.classList.remove('open'); else stop(); }
+    else if (ev.key === ' ') { ev.preventDefault(); togglePause(); }
+    else if (ev.key === 'ArrowRight') step(1);
+    else if (ev.key === 'ArrowLeft') step(-1);
+    else if (ev.key.toLowerCase() === 'm') toggleMute();
+    else if (ev.key.toLowerCase() === 'c') { opts.captions = !opts.captions; el.classList.toggle('no-captions', !opts.captions); persist(); buildPop(); }
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer); clearTimeout(hideT); clearTimeout(nowT);
+    document.removeEventListener('keydown', onKey);
+    music?.stop();
+    el.classList.remove('open');
+    setTimeout(() => el.remove(), 500);
+    if (active && active.el === el) active = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+
+  playBtn.onclick = togglePause;
+  muteBtn.onclick = toggleMute;
+  el.addEventListener('mousemove', poke);
+  el.addEventListener('dblclick', () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen().catch(() => {})));
+  document.addEventListener('keydown', onKey);
+  active = { el, stop };
+  poke();
+  advance(1);
+}
+
+// Slow pan & zoom, direction randomised per slide.
+function kenBurns(secs) {
+  const z0 = 1, z1 = 1.08 + Math.random() * 0.06;
+  const dx = (Math.random() - 0.5) * 3, dy = (Math.random() - 0.5) * 3;
+  const [a, b] = Math.random() < 0.5 ? [z1, z0] : [z0, z1];
+  return { '--z0': a, '--z1': b, '--dx': `${dx}%`, '--dy': `${dy}%`, animationDuration: `${secs + 3}s` };
+}

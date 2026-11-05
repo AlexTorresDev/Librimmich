@@ -1,0 +1,61 @@
+{
+  "name": "librimmich",
+  "version": "0.3.0",
+  "description": "A beautiful Windows desktop viewer for your Immich library",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node build/make-icon.js",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "app.librimmich",
+    "productName": "Librimmich",
+    "copyright": "Librimmich",
+    "icon": "build/icon.ico",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "build/icon.png",
+      "node_modules/leaflet/dist/**",
+      "node_modules/leaflet.markercluster/dist/**",
+      "node_modules/leaflet.heat/dist/**",
+      "node_modules/maplibre-gl/dist/maplibre-gl.js",
+      "node_modules/maplibre-gl/dist/maplibre-gl.css",
+      "node_modules/@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl.js"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Librimmich",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Librimmich-${version}-portable.exe"
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "dependencies": {
+    "@maplibre/maplibre-gl-leaflet": "^0.1.4",
+    "leaflet": "^1.9.4",
+    "leaflet.heat": "^1.0.0",
+    "leaflet.markercluster": "^1.5.3",
+    "maplibre-gl": "^5.24.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "author": "Librimmich"
+}
