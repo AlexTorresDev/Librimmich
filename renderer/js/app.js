@@ -192,6 +192,21 @@ function applyTheme(t) {
   window.bridge.setTheme?.(t || 'dark');
 }
 
+// A thumbnail that fails (server busy, dropped request) is retried a few times instead of staying grey.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.src.startsWith('immich:')) return;
+  const n = Number(img.dataset.retry || 0);
+  if (n >= 4) return;
+  img.dataset.retry = String(n + 1);
+  setTimeout(() => {
+    if (!img.isConnected) return;
+    const u = new URL(img.src);
+    u.searchParams.set('r', String(n + 1));
+    img.src = u.toString();
+  }, 1000 * (n + 1));
+}, true);
+
 async function init() {
   buildChrome();
   const s = await window.bridge.getSettings();

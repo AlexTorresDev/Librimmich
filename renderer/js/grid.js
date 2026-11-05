@@ -44,7 +44,7 @@ function measureVideo(id) {
 const pendingDur = [];
 let durActive = 0;
 function pumpDurations() {
-  while (durActive < 4 && pendingDur.length) {
+  while (durActive < 2 && pendingDur.length) {
     const job = pendingDur.shift();
     durActive++;
     (async () => {

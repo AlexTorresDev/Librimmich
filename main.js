@@ -96,43 +96,75 @@ function evict(sub, limit) {
 }
 
 let offline = false;
+let pingTimer = null;
 function setOffline(v) {
   if (offline === v) return;
   offline = v;
   mainWin?.webContents.send('offline', v);
+  clearInterval(pingTimer);
+  if (v) {
+    // While "offline", quietly check the server so the badge clears as soon as it's reachable again.
+    pingTimer = setInterval(async () => {
+      try {
+        const r = await net.fetch(base() + '/api/server/ping', { signal: AbortSignal.timeout(8000) });
+        if (r.ok) { failures = 0; setOffline(false); }
+      } catch { /* still unreachable */ }
+    }, 8000);
+  }
 }
 
 const isNetworkError = (e) => !e.status;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0; // consecutive network failures; one slow request must not flip the whole app "offline"
+
+// Cap how many API calls hit the server at once; a flood of parallel requests is what makes it time out.
+let apiActive = 0;
+const apiWait = [];
+const apiAcquire = () => new Promise((res) => { if (apiActive < 6) { apiActive++; res(); } else apiWait.push(res); });
+const apiRelease = () => { const n = apiWait.shift(); if (n) n(); else apiActive--; };
 
 async function immichFetch(p, opts = {}) {
   const method = opts.method || 'GET';
   const key = hash(method + p + (opts.body ? JSON.stringify(opts.body) : ''));
+  let lastErr;
+  await apiAcquire();
   try {
-    const res = await net.fetch(base() + '/api' + p, {
-      method,
-      headers: { 'x-api-key': settings.apiKey, Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) {
-      let msg = '';
-      try { msg = (await res.json()).message || ''; } catch { /* no body */ }
-      const err = new Error(`${res.status} ${msg || res.statusText} — ${p.split('?')[0]}`);
-      err.status = res.status;
-      if (res.status >= 502 && res.status <= 504) err.status = 0;
-      throw err;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await net.fetch(base() + '/api' + p, {
+          method,
+          headers: { 'x-api-key': settings.apiKey, Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+          body: opts.body ? JSON.stringify(opts.body) : undefined,
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!res.ok) {
+          let msg = '';
+          try { msg = (await res.json()).message || ''; } catch { /* no body */ }
+          const err = new Error(`${res.status} ${msg || res.statusText} — ${p.split('?')[0]}`);
+          err.status = res.status;
+          if (res.status >= 502 && res.status <= 504) err.status = 0; // proxy hiccup: treat like a network error
+          throw err;
+        }
+        const text = await res.text();
+        failures = 0;
+        setOffline(false);
+        if (method === 'GET' || p.startsWith('/search/')) cacheWrite('api', key, text, { t: Date.now() });
+        return text ? JSON.parse(text) : null;
+      } catch (e) {
+        lastErr = e;
+        if (!isNetworkError(e)) throw e;     // a real answer from the server (401, 404, …): don't retry
+        if (attempt < 2) await sleep(500 * (attempt + 1));
+      }
     }
-    const text = await res.text();
-    setOffline(false);
-    if (method === 'GET' || p.startsWith('/search/')) cacheWrite('api', key, text, { t: Date.now() });
-    return text ? JSON.parse(text) : null;
-  } catch (e) {
-    if (isNetworkError(e)) {
-      const hit = cacheRead('api', key);
-      if (hit) { setOffline(true); return JSON.parse(hit.data.toString('utf8')); }
-    }
-    throw e;
+  } finally { apiRelease(); }
+  // Still failing after retries: serve what we saved, and only call the app offline after repeated failures.
+  failures++;
+  const hit = cacheRead('api', key);
+  if (hit) {
+    if (failures >= 2) setOffline(true);
+    return JSON.parse(hit.data.toString('utf8'));
   }
+  throw lastErr;
 }
 
 // ---------- window ----------
@@ -196,6 +228,12 @@ app.whenReady().then(() => {
 
   // immich://asset/<id>/<kind>?size=...  and  immich://person/<id>, proxied with the API key.
   // Thumbnails are cached on disk so they appear instantly and work offline.
+  // Thumbnails are fetched a few at a time (a grid can ask for hundreds at once) and retried on failures.
+  let thumbActive = 0;
+  const thumbWait = [];
+  const thumbAcquire = () => new Promise((res) => { if (thumbActive < 6) { thumbActive++; res(); } else thumbWait.push(res); });
+  const thumbRelease = () => { const n = thumbWait.shift(); if (n) n(); else thumbActive--; };
+
   protocol.handle('immich', async (req) => {
     if (!settings.serverUrl) return new Response('not configured', { status: 503 });
     const u = new URL(req.url);
@@ -213,22 +251,39 @@ app.whenReady().then(() => {
     const key = hash(target);
     if (cacheable) {
       const hit = await cacheReadAsync('thumbs', key);
-      if (hit) return new Response(hit.data, { headers: { 'Content-Type': hit.meta.type, ...cors } });
+      if (hit && hit.data.length > 0 && String(hit.meta.type).startsWith('image/')) return new Response(hit.data, { headers: { 'Content-Type': hit.meta.type, ...cors } });
     }
     const headers = { 'x-api-key': settings.apiKey };
     const range = req.headers.get('range');
     if (range) headers.Range = range;
     try {
-      const res = await net.fetch(base() + '/api' + target, { headers });
-      if (cacheable && res.ok) {
+      if (!cacheable) {
+        // video / original: stream straight through (no queueing, these are long-lived)
+        const res = await net.fetch(base() + '/api' + target, { headers });
+        const h = new Headers(res.headers);
+        h.set('Access-Control-Allow-Origin', '*');
+        return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+      }
+      await thumbAcquire();
+      try {
+        let res, lastErr;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            res = await net.fetch(base() + '/api' + target, { headers, signal: AbortSignal.timeout(30000) });
+            if (res.ok || (res.status >= 400 && res.status < 500)) break; // success, or a definite "no such thumbnail"
+            lastErr = new Error('Server answered ' + res.status);
+          } catch (e) { lastErr = e; res = null; }
+          await sleep(400 * (attempt + 1));
+        }
+        if (!res || !res.ok) {
+          if (res) return new Response(await res.text(), { status: res.status, headers: cors });
+          return new Response(String(lastErr), { status: 502, headers: cors });
+        }
         const buf = Buffer.from(await res.arrayBuffer());
         const type = res.headers.get('content-type') || 'image/webp';
-        cacheWrite('thumbs', key, buf, { type });
+        if (buf.length > 0 && type.startsWith('image/')) cacheWrite('thumbs', key, buf, { type });
         return new Response(buf, { headers: { 'Content-Type': type, ...cors } });
-      }
-      const h = new Headers(res.headers);
-      h.set('Access-Control-Allow-Origin', '*');
-      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+      } finally { thumbRelease(); }
     } catch (e) {
       return new Response(String(e), { status: 502, headers: cors });
     }

@@ -87,20 +87,30 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
   function load(a) {
     return new Promise((res) => {
       if (isVideo(a)) { res(null); return; }
-      const img = new Image();
-      img.src = thumbUrl(a.id, 'preview');
-      img.onload = () => res(img);
-      img.onerror = () => res(undefined);
+      let tries = 0, done = false;
+      const finish = (v) => { if (!done) { done = true; clearTimeout(guard); res(v); } };
+      const guard = setTimeout(() => finish(undefined), 25000); // a stalled request must not freeze the show
+      const attempt = () => {
+        const img = new Image();
+        img.onload = () => finish(img);
+        img.onerror = () => { if (++tries < 3 && !done) setTimeout(attempt, 600 * tries); else finish(undefined); };
+        img.src = thumbUrl(a.id, 'preview') + (tries ? `&r=${tries}` : '');
+      };
+      attempt();
     });
   }
 
   let skips = 0;
+  let showSeq = 0;
+  let watchdog = null;
   async function show(a, dir = 1) {
     clearTimeout(timer);
+    clearInterval(watchdog);
+    const mine = ++showSeq;
     // Items from the map only carry an id, so find out whether this one is a photo or a video first.
     if (!a.type) {
       try { Object.assign(a, await assetDetail(a.id)); } catch { /* treat as a photo */ }
-      if (stopped) return;
+      if (stopped || mine !== showSeq) return;
     }
     if (isVideo(a) && !opts.videos) {
       if (++skips > 40) { loading.remove(); caption.textContent = 'Only videos here — turn on “Include videos”.'; caption.classList.add('in'); return; }
@@ -108,7 +118,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     }
     skips = 0;
     const img = await load(a);
-    if (stopped) return;
+    if (stopped || mine !== showSeq) return;
     if (img === undefined) return advance(dir);
     loading.remove();
     const back = layers[front];
@@ -119,7 +129,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     music?.setDuck?.(false);
     let dur = opts.secs * 1000;
     if (isVideo(a)) {
-      const v = h('video', { src: videoUrl(a.id), autoplay: true, class: 'ss-fg', playsinline: true });
+      const v = h('video', { src: videoUrl(a.id), autoplay: true, class: 'ss-fg', playsinline: true, poster: thumbUrl(a.id, 'preview') });
       v.muted = muted;
       next.append(v);
       v.addEventListener('ended', () => { if (!paused) advance(1); });
@@ -127,10 +137,17 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
       v.addEventListener('loadedmetadata', () => {
         if (!(v.duration > 0)) return;
         music?.setDuck?.(true);
-        clearTimeout(timer); // use the real length instead of the stored one
-        if (!paused) timer = setTimeout(() => advance(1), Math.min(v.duration * 1000 + 800, 120000));
+        clearTimeout(timer); // use the file's real length, not the (sometimes wrong) stored one
+        if (!paused) timer = setTimeout(() => advance(1), Math.min(v.duration * 1000 + 1500, 30 * 60 * 1000));
       });
-      dur = Math.min(Math.max(parseDuration(a.duration) * 1000 + 800, 4000), 45000);
+      // The 'ended' event normally moves on; this is only the safety net (stored length + margin, or 10 minutes if unknown).
+      const stored = parseDuration(a.duration);
+      dur = stored > 0 ? stored * 1000 + 2000 : 10 * 60 * 1000;
+      let last = -1, stuck = 0;
+      watchdog = setInterval(() => { // a clip that stops making progress (slow server / bad file) shouldn't hold the show
+        if (paused || stopped) return;
+        if (v.currentTime === last && !v.ended) { if (++stuck >= 5) { clearInterval(watchdog); advance(1); } } else { stuck = 0; last = v.currentTime; }
+      }, 3000);
     } else {
       next.append(h('img', { src: img.src, class: 'ss-bg' }), h('img', { src: img.src, class: 'ss-fg kb', style: kenBurns(opts.secs) }));
     }
@@ -209,7 +226,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
   function stop() {
     if (stopped) return;
     stopped = true;
-    clearTimeout(timer); clearTimeout(hideT); clearTimeout(nowT);
+    clearTimeout(timer); clearTimeout(hideT); clearTimeout(nowT); clearInterval(watchdog);
     document.removeEventListener('keydown', onKey);
     music?.stop();
     el.classList.remove('open');
