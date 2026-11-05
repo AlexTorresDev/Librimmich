@@ -27,13 +27,16 @@ export function openViewer(list, index) {
   const dlBtn = h('button', { class: 'icon-btn v-dl', title: 'Download original (D)', html: icon('download'), onclick: () => download() });
   const el = h('div', { class: 'viewer' + (showInfo ? ' with-info' : '') },
     h('div', { class: 'v-top' },
-      counter,
+      // Close lives on the left so it can't be mistaken for (or sit next to) the Windows close button.
+      h('div', { class: 'v-left' },
+        h('button', { class: 'icon-btn v-close', title: 'Close (Esc)', html: icon('close'), onclick: () => close() }),
+        counter),
       h('div', { class: 'v-actions' },
         zoomLabel,
         dlBtn,
         h('button', { class: 'icon-btn', title: 'Shuffle slideshow', html: icon('shuffle'), onclick: () => { close(); startSlideshow({ title: 'Slideshow', assets: list }); } }),
-        h('button', { class: 'icon-btn', title: 'Info (I)', html: icon('info'), onclick: () => toggleInfo() }),
-        h('button', { class: 'icon-btn', title: 'Close (Esc)', html: icon('close'), onclick: () => close() }))),
+        h('button', { class: 'icon-btn', title: 'Full screen (F)', html: icon('expand'), onclick: () => window.bridge.setFullscreen() }),
+        h('button', { class: 'icon-btn', title: 'Info (I)', html: icon('info'), onclick: () => toggleInfo() }))),
     h('button', { class: 'v-nav v-prev', html: icon('back', 28), onclick: () => go(-1) }),
     h('button', { class: 'v-nav v-next', html: icon('back', 28), onclick: () => go(1) }),
     stage, info);
@@ -140,7 +143,13 @@ export function openViewer(list, index) {
       if (list[i] !== a) return;
     }
     if (isVideo(a)) {
-      stage.append(h('video', { src: videoUrl(a.id), controls: true, autoplay: true, class: 'v-video' }));
+      const vid = h('video', { src: videoUrl(a.id), controls: true, autoplay: true, class: 'v-video' });
+      let retried = false;
+      vid.addEventListener('error', () => {
+        if (!retried) { retried = true; vid.src = originalUrl(a.id); vid.play().catch(() => {}); return; } // the playback stream failed – try the original file
+        if (list[i] === a) videoFailed(a, vid);
+      });
+      stage.append(vid);
     } else {
       const lo = h('img', { src: thumbUrl(a.id, 'thumbnail'), class: 'v-img v-lo', draggable: 'false' });
       const hi = h('img', { src: thumbUrl(a.id, 'preview'), class: 'v-img v-hi', draggable: 'false', onload: () => { hi.classList.add('ready'); setTimeout(() => lo.remove(), 300); } });
@@ -152,6 +161,28 @@ export function openViewer(list, index) {
     renderInfo(a);
     // always pull full detail (people, exact coordinates) for the info panel
     assetDetail(a.id).then((d) => { Object.assign(a, d); if (list[i] === a) renderInfo(a); }).catch(() => {});
+  }
+
+  // Tell the user why a video won't play and give them a way to watch it anyway.
+  async function videoFailed(a, vid) {
+    const code = vid.error ? `${vid.error.message || 'error ' + vid.error.code}` : '';
+    let reason = 'This video’s format can’t be played by the built-in player. That’s common for iPhone (HEVC / H.265) videos.';
+    try {
+      const r = await fetch(originalUrl(a.id), { headers: { Range: 'bytes=0-0' } });
+      if (!r.ok) reason = `Your server answered ${r.status} ${r.statusText || ''} when asked for the video.`;
+    } catch (e) { reason = `The video couldn’t be reached: ${e.message}`; }
+    const name = a.originalFileName || `${a.id}.mp4`;
+    const open = h('button', { class: 'btn primary', onclick: async () => {
+      open.disabled = true; open.textContent = 'Opening…';
+      try { await window.bridge.openOriginal(a.id, name); } catch (e) { toast(`Couldn’t open it: ${e.message}`); }
+      open.disabled = false; open.textContent = 'Open in your video player';
+    } }, 'Open in your video player');
+    const card = h('div', { class: 'v-videoerr' },
+      h('h3', {}, 'This video can’t play here'),
+      h('p', {}, reason),
+      code ? h('small', {}, code) : null,
+      h('div', { class: 'row-btns' }, open, h('button', { class: 'btn', onclick: () => download() }, 'Download original')));
+    if (list[i] === a) vid.replaceWith(card);
   }
 
   function renderInfo(a) {
@@ -202,6 +233,7 @@ export function openViewer(list, index) {
     else if (ev.key === 'ArrowLeft') go(-1);
     else if (ev.key.toLowerCase() === 'i') toggleInfo();
     else if (ev.key.toLowerCase() === 'd') download();
+    else if (ev.key.toLowerCase() === 'f') window.bridge.setFullscreen();
     else if (ev.key === '+' || ev.key === '=') { const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s * 1.4, true); }
     else if (ev.key === '-') { const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s / 1.4, true); }
     else if (ev.key === '0') resetZoom(true);

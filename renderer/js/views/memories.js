@@ -101,9 +101,30 @@ export async function memoriesView(el) {
     const mems = await api('/memories');
     for (const mm of mems) {
       if (!mm.assets?.length) continue;
-      const yrs = new Date().getFullYear() - (mm.data?.year ?? new Date(mm.memoryAt).getFullYear());
+      // Label from the photos' own dates, not the server's year field: only call it "N years ago · on this day"
+      // when the photos really were taken around today's date, and always show the real date.
+      const dated = mm.assets.filter((a) => a.localDateTime || a.fileCreatedAt);
+      if (!dated.length) continue;
+      const dates = dated.map(assetDate).sort((a, b) => a - b);
+      const yearCounts = new Map();
+      for (const d of dates) yearCounts.set(d.getUTCFullYear(), (yearCounts.get(d.getUTCFullYear()) || 0) + 1);
+      const year = [...yearCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const now = new Date();
+      const doy = (d) => Date.UTC(2000, d.getUTCMonth(), d.getUTCDate()) / 864e5;
+      const dayDiff = (d) => { const x = Math.abs(doy(d) - doy(now)); return Math.min(x, 366 - x); };
+      const onThisDay = dates.filter((d) => dayDiff(d) <= 3).length / dates.length >= 0.6;
+      const yrs = now.getUTCFullYear() - year;
       const place = topBy(mm.assets, (a) => a.exifInfo?.city, 1)[0];
-      list.push(build({ id: `d-${mm.id}`, kind: 'day', title: yrs > 0 ? `${yrs} ${yrs === 1 ? 'year' : 'years'} ago` : 'Today', subtitle: `On this day${place ? ' · ' + place : ''}`, assets: mm.assets, place }));
+      const range = fmtRange(dates[0], dates[dates.length - 1]);
+      const real = onThisDay && yrs > 0;
+      const mem = build({
+        id: `d-${mm.id}`, kind: real ? 'day' : 'trip',
+        title: real ? `${yrs} ${yrs === 1 ? 'year' : 'years'} ago` : range,
+        subtitle: `${real ? 'On this day · ' + range : 'From your library'}${place ? ' · ' + place : ''}`,
+        assets: mm.assets, place,
+      });
+      if (!real) mem.kicker = 'Memory';
+      list.push(mem);
     }
     draw();
   } catch { /* server may not expose memories */ }
@@ -153,7 +174,7 @@ function memoryCard(m, i) {
     mosaic(m, i === 0 ? 7 : 5),
     h('div', { class: 'memory-shade' }),
     h('div', { class: 'memory-text' },
-      h('div', { class: 'kicker' }, m.kind === 'day' ? 'On this day' : 'Trip'),
+      h('div', { class: 'kicker' }, m.kicker || (m.kind === 'day' ? 'On this day' : 'Trip')),
       h('h3', {}, m.title),
       h('div', { class: 'memory-sub' }, m.subtitle),
       h('p', {}, m.summary)));
@@ -169,13 +190,13 @@ export async function memoryView(el, { id }) {
       h('div', { class: 'hero-shade' }),
       h('div', { class: 'hero-body' },
         h('div', { class: 'hero-text' },
-          h('div', { class: 'kicker' }, m.kind === 'day' ? 'On this day' : m.kind === 'custom' ? 'Slideshow' : 'Memory'),
+          h('div', { class: 'kicker' }, m.kicker || (m.kind === 'day' ? 'On this day' : m.kind === 'custom' ? 'Slideshow' : 'Memory')),
           h('h1', {}, m.title),
           h('div', { class: 'memory-sub' }, m.subtitle),
           h('p', {}, m.summary),
           m.people.length ? h('div', { class: 'v-people' }, m.people.map((p) => h('span', { class: 'chip' }, p))) : null),
         h('div', { class: 'hero-btns' },
-          h('button', { class: 'btn glass', html: `${icon('download', 17)} Export video`, onclick: async (ev) => {
+          h('button', { class: 'btn glass', title: 'Saves the first 2 minutes as an MP4', html: `${icon('download', 17)} Export video`, onclick: async (ev) => {
             const b = ev.currentTarget; b.disabled = true;
             try {
               const r = await exportMemory({ title: m.title, subtitle: m.subtitle, assets: m.assets });

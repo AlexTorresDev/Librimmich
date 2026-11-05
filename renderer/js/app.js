@@ -5,19 +5,20 @@ import { searchView, parseSearchArg, searchHref, loadSaved } from './views/searc
 import { placesView, placeView } from './views/places.js';
 import { memoriesView, memoryView } from './views/memories.js';
 import { createView } from './views/create.js';
+import { foldersView } from './views/folders.js';
 
 const NAV = [
   ['photos', 'Library', '#/photos'],
   ['memories', 'Memories', '#/memories'],
   ['play', 'New Slideshow', '#/create'],
   ['albums', 'Albums', '#/albums'],
+  ['folder', 'Folders', '#/folders'],
   ['people', 'People', '#/people'],
   ['places', 'Places', '#/places'],
   ['search', 'Search', '#/search'],
   ['_', 'Media'],
   ['heart', 'Favorites', '#/favorites'],
   ['film', 'Videos', '#/videos'],
-  ['screenshot', 'Screenshots', '#/screenshots'],
   ['clock', 'Recently Added', '#/recent'],
 ];
 
@@ -25,9 +26,9 @@ const ROUTES = [
   [/^#\/photos$/, (el) => photosView(el)],
   [/^#\/favorites$/, (el) => photosView(el, { favorites: true })],
   [/^#\/videos$/, (el) => mediaView(el, 'videos')],
-  [/^#\/screenshots$/, (el) => mediaView(el, 'screenshots')],
   [/^#\/recent$/, (el) => mediaView(el, 'recent')],
   [/^#\/create$/, (el) => createView(el)],
+  [/^#\/folders(?:\/(.*))?$/, (el, [key]) => foldersView(el, { key })],
   [/^#\/memories$/, (el) => memoriesView(el)],
   [/^#\/memories\/(.+)$/, (el, [id]) => memoryView(el, { id })],
   [/^#\/albums$/, (el) => albumsView(el)],
@@ -54,6 +55,9 @@ function buildChrome() {
   $('#settings-btn').innerHTML = `${icon('gear', 18)}<span>Settings</span>`;
   $('#settings-btn').onclick = () => showSettings();
   $('#back-btn').innerHTML = icon('back', 18);
+  $('#fs-btn').innerHTML = icon('expand', 17);
+  $('#fs-btn').onclick = () => window.bridge.setFullscreen();
+  window.bridge.onFullscreen((on) => document.body.classList.toggle('is-fs', on));
   $('#back-btn').onclick = () => history.back();
   $('#search-icon').innerHTML = icon('search', 15);
   $('#search-form').onsubmit = (e) => {

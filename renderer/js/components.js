@@ -6,7 +6,7 @@ import { startSlideshow } from './slideshow.js';
  * The banner at the top of every album / person / place: a slowly crossfading preview of the
  * collection with a big "Shuffle Slideshow" button. Provide either `assets` or a search `filter`.
  */
-export function heroBanner({ title, subtitle, kicker, assets, filter, avatar, slideshowTitle }) {
+export function heroBanner({ title, subtitle, kicker, assets, filter, avatar, slideshowTitle, load }) {
   const stack = h('div', { class: 'hero-stack' });
   const el = h('section', { class: 'hero' },
     stack,
@@ -20,7 +20,7 @@ export function heroBanner({ title, subtitle, kicker, assets, filter, avatar, sl
       h('button', {
         class: 'btn primary hero-play',
         html: `${icon('shuffle', 18)} Shuffle Slideshow`,
-        onclick: () => startSlideshow({ title: slideshowTitle || title, subtitle, assets, filter }),
+        onclick: () => startSlideshow({ title: slideshowTitle || title, subtitle, assets: load ? undefined : assets, filter, loadAssets: load }),
       })));
 
   let timer = null;

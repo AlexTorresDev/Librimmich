@@ -1,5 +1,5 @@
 import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration } from './util.js';
-import { thumbUrl, searchAssets, isVideo, assetDetail } from './api.js';
+import { thumbUrl, videoUrl, searchAssets, isVideo, assetDetail } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 
@@ -27,16 +27,32 @@ export function tile(a, onOpen) {
 
 // Video length badge. Some servers return 0 or nothing for `duration` in list results, so in that
 // case show just the icon and fetch the real length from the asset's detail as it scrolls into view.
+// Reads the real length from the video's own metadata (only the first bytes are fetched).
+function measureVideo(id) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.muted = true;
+    const finish = (sec) => { clearTimeout(timer); v.onloadedmetadata = v.onerror = null; v.removeAttribute('src'); try { v.load(); } catch { /* ignore */ } resolve(sec); };
+    const timer = setTimeout(() => finish(0), 8000);
+    v.onloadedmetadata = () => finish(Number.isFinite(v.duration) ? v.duration : 0);
+    v.onerror = () => finish(0);
+    v.src = videoUrl(id);
+  });
+}
+
 const pendingDur = [];
 let durActive = 0;
 function pumpDurations() {
   while (durActive < 4 && pendingDur.length) {
     const job = pendingDur.shift();
     durActive++;
-    assetDetail(job.a.id).then((d) => {
-      const sec = parseDuration(d.duration);
-      if (sec > 0) { job.a.duration = d.duration; job.set(sec); }
-    }).catch(() => {}).finally(() => { durActive--; pumpDurations(); });
+    (async () => {
+      let sec = 0;
+      try { sec = parseDuration((await assetDetail(job.a.id)).duration); } catch { /* fall through to the file itself */ }
+      if (sec <= 0) sec = await measureVideo(job.a.id); // the server's stored length is missing/0, so ask the video
+      if (sec > 0) { job.a.duration = sec; job.set(sec); }
+    })().finally(() => { durActive--; pumpDurations(); });
   }
 }
 const durObserver = new IntersectionObserver((es) => {
@@ -286,4 +302,43 @@ export function monthStream(months, { mode = 'month' } = {}) {
   tl.build(months);
 
   return { el: root, all: [], jump, destroy: () => { destroyed = true; io.disconnect(); tl.destroy(); } };
+}
+
+/**
+ * A fixed list of assets (e.g. search results) laid out as month sections with the timeline scrubber.
+ * `order` is 'desc' | 'asc'; with `grouped: false` it's one flat grid in the given order (no timeline).
+ */
+export function staticTimeline(assets, { order = 'desc', grouped = true } = {}) {
+  const root = h('div', { class: 'stream' });
+  if (!grouped) {
+    root.append(assetGrid(assets));
+    return { el: root, destroy() {} };
+  }
+  const scroller = document.getElementById('content');
+  const sorted = assets.slice().sort((a, b) => (order === 'asc' ? assetDate(a) - assetDate(b) : assetDate(b) - assetDate(a)));
+  const groups = new Map();
+  sorted.forEach((a, i) => {
+    const d = assetDate(a);
+    const key = monthKey(d);
+    let g = groups.get(key);
+    if (!g) {
+      const grid = h('div', { class: 'jgrid' }, h('span', { class: 'jfill' }));
+      g = { grid, n: 0, section: h('section', { class: 'month' }, h('h2', {}, monthLabel(d)), grid) };
+      groups.set(key, g);
+      root.append(g.section);
+    }
+    g.n++;
+    g.grid.insertBefore(tile(a, () => openViewer(sorted, i)), g.grid.lastChild);
+  });
+
+  const jump = (key) => {
+    const g = groups.get(key);
+    if (!g) return;
+    scroller.scrollTo({ top: g.section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8, behavior: 'auto' });
+  };
+  const tl = createTimeline({ scroller, groups, jump });
+  document.querySelector('.main').append(tl.el);
+  tl.build([...groups.entries()].map(([key, g]) => ({ key, count: g.n })));
+  tl.markActive(true);
+  return { el: root, destroy: () => tl.destroy() };
 }

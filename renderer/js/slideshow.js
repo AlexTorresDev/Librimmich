@@ -1,6 +1,7 @@
-import { h, icon, shuffle, fmtDay, assetDate, placeOf, parseDuration } from './util.js';
+import { h, icon, shuffle, fmtDay, assetDate, placeOf, parseDuration, toast } from './util.js';
 import { thumbUrl, videoUrl, isVideo, fetchMany, assetDetail } from './api.js';
 import { createMusic } from './music.js';
+import { exportMemory } from './export.js';
 
 let active = null;
 
@@ -10,7 +11,7 @@ export const TRANSITIONS = [['fade', 'Crossfade'], ['slide', 'Slide'], ['zoom', 
  * Full-screen shuffled slideshow with Ken Burns motion, transitions and a soundtrack.
  * Pass `assets` directly, or `filter` to pull a collection from the server.
  */
-export async function startSlideshow({ title, subtitle = '', assets, filter, interval }) {
+export async function startSlideshow({ title, subtitle = '', assets, filter, interval, loadAssets }) {
   if (active) active.stop();
   const settings = await window.bridge.getSettings();
   const prefs = settings.prefs || {};
@@ -31,6 +32,8 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
   const layers = [h('div', { class: 'ss-layer' }), h('div', { class: 'ss-layer' })];
   const playBtn = h('button', { class: 'icon-btn big', html: icon('pause', 22), title: 'Pause (Space)' });
   const muteBtn = h('button', { class: 'icon-btn', html: icon('volume'), title: 'Mute music (M)' });
+  const dlBtn = h('button', { class: 'icon-btn', html: icon('download', 18), title: 'Download the first 2 minutes as a video' });
+  const fsBtn = h('button', { class: 'icon-btn', html: icon('expand', 18), title: 'Full screen (F)' });
   const optBtn = h('button', { class: 'icon-btn', html: icon('gear', 18), title: 'Slideshow options' });
   const loading = h('div', { class: 'ss-loading' }, 'Shuffling…');
   const pop = h('div', { class: 'ss-pop' });
@@ -41,12 +44,13 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
       playBtn,
       h('button', { class: 'icon-btn', html: icon('next', 20), title: 'Next (→)', onclick: () => step(1) }),
       h('span', { class: 'ss-sep' }),
-      muteBtn, optBtn, trackEl),
+      muteBtn, optBtn, fsBtn, dlBtn, trackEl),
     pop,
     h('button', { class: 'icon-btn ss-close', html: icon('close', 20), title: 'Close (Esc)', onclick: () => stop() }));
   root.append(el);
   requestAnimationFrame(() => el.classList.add('open'));
 
+  let fsByUs = false; // declared before any early return: stop() can run before the setup finishes
   let music = null;
   let all = [];
   let queue = [], pos = -1, front = 0, timer = null, paused = false, muted = false, stopped = false, hideT = null, nowT = null;
@@ -54,7 +58,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
   const pool = () => (opts.videos ? all : all.filter((a) => !isVideo(a))) ;
 
   try {
-    if (!assets) assets = await fetchMany(filter, 1200);
+    if (!assets) assets = loadAssets ? await loadAssets() : await fetchMany(filter, 1200);
   } catch (e) {
     loading.textContent = `Couldn’t load: ${e.message}`;
     setTimeout(stop, 2500);
@@ -119,7 +123,13 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
       v.muted = muted;
       next.append(v);
       v.addEventListener('ended', () => { if (!paused) advance(1); });
-      v.addEventListener('loadedmetadata', () => { if (v.duration > 0) music?.setDuck?.(true); });
+      v.addEventListener('error', () => { if (!paused) { clearTimeout(timer); timer = setTimeout(() => advance(1), 600); } }); // unplayable clip: move on
+      v.addEventListener('loadedmetadata', () => {
+        if (!(v.duration > 0)) return;
+        music?.setDuck?.(true);
+        clearTimeout(timer); // use the real length instead of the stored one
+        if (!paused) timer = setTimeout(() => advance(1), Math.min(v.duration * 1000 + 800, 120000));
+      });
       dur = Math.min(Math.max(parseDuration(a.duration) * 1000 + 800, 4000), 45000);
     } else {
       next.append(h('img', { src: img.src, class: 'ss-bg' }), h('img', { src: img.src, class: 'ss-fg kb', style: kenBurns(opts.secs) }));
@@ -192,6 +202,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     else if (ev.key === 'ArrowRight') step(1);
     else if (ev.key === 'ArrowLeft') step(-1);
     else if (ev.key.toLowerCase() === 'm') toggleMute();
+    else if (ev.key.toLowerCase() === 'f') toggleFs();
     else if (ev.key.toLowerCase() === 'c') { opts.captions = !opts.captions; el.classList.toggle('no-captions', !opts.captions); persist(); buildPop(); }
   }
 
@@ -204,13 +215,31 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     el.classList.remove('open');
     setTimeout(() => el.remove(), 500);
     if (active && active.el === el) active = null;
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (fsByUs) window.bridge.setFullscreen(false);
   }
 
+  // Full screen is the whole window; if the slideshow turned it on, closing the slideshow turns it off again.
+  const toggleFs = async () => {
+    const wasOn = document.body.classList.contains('is-fs');
+    await window.bridge.setFullscreen();
+    if (!wasOn) fsByUs = true; else fsByUs = false;
+  };
+  fsBtn.onclick = toggleFs;
+  // Record the first ~2 minutes of what's playing (in this order) into an MP4 the user can keep.
+  dlBtn.onclick = async () => {
+    const wasPaused = paused;
+    if (!wasPaused) togglePause();
+    dlBtn.disabled = true;
+    try {
+      const r = await exportMemory({ title: title || 'Slideshow', subtitle, assets: queue, keepOrder: true, maxSeconds: 120 });
+      if (r) { toast(`Saved ${r.ext.toUpperCase()} — ${r.path}`); window.bridge.reveal(r.path); }
+    } catch (err) { toast(`Download failed: ${err.message}`); }
+    finally { dlBtn.disabled = false; if (!wasPaused && paused) togglePause(); }
+  };
   playBtn.onclick = togglePause;
   muteBtn.onclick = toggleMute;
   el.addEventListener('mousemove', poke);
-  el.addEventListener('dblclick', () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen().catch(() => {})));
+  el.addEventListener('dblclick', () => toggleFs());
   document.addEventListener('keydown', onKey);
   active = { el, stop };
   poke();

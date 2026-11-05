@@ -374,3 +374,27 @@ button, input, select { font: inherit; color: inherit; }
 .cr-actions { display: flex; align-items: center; gap: 14px; margin: 20px 2px 0; } .cr-go { height: 46px; padding: 0 26px; font-size: 15px; }
 .cr-status { color: var(--muted); font-size: 13px; }
 .cr + .sf-saved, .cr .sf-saved { margin-top: 22px; }
+
+/* close buttons on the left, clear of the Windows window controls */
+.v-left { display: flex; align-items: center; gap: 10px; -webkit-app-region: no-drag; }
+.v-close { background: rgba(255,255,255,.12); color: #fff; } .v-close:hover { background: rgba(255,255,255,.24); }
+.ss-close { right: auto !important; left: 20px; top: 18px; }
+.ss-title { padding-left: 84px; }
+.sf-sort { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+
+/* folders */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 2px 6px; font-size: 13px; color: var(--muted); }
+.crumbs a:hover { color: var(--accent); } .crumbs a:last-child { color: var(--fg); font-weight: 600; }
+.fold-cover { position: relative; display: grid; place-items: center; background: linear-gradient(135deg, var(--skel), var(--bg-raise)); }
+.fold-ico { color: var(--muted); opacity: .8; }
+.fold-cover img { position: absolute; inset: 0; opacity: 0; transition: opacity .5s; } .fold-cover.has-img img { opacity: 1; } .fold-cover.has-img .fold-ico { display: none; }
+.fold-photos .section-h { margin-top: 26px; }
+
+/* full screen: no Windows caption buttons to leave room for */
+.is-fs .topbar { padding-right: 20px; } .is-fs .v-top { padding-right: 22px; }
+#fs-btn { margin-left: auto; } #fs-btn + .search { margin-left: 0; }
+
+/* video that can't play */
+.v-videoerr { position: absolute; inset: 0; margin: auto; width: min(480px, 86%); height: fit-content; padding: 26px; border-radius: 20px; background: rgba(40,40,46,.92); border: 1px solid rgba(255,255,255,.12); text-align: center; color: #fff; }
+.v-videoerr h3 { margin: 0 0 8px; font-size: 18px; } .v-videoerr p { margin: 0 0 8px; color: #c8c8cf; } .v-videoerr small { display: block; color: #8e8e98; margin-bottom: 14px; user-select: text; }
+.v-videoerr .row-btns { justify-content: center; }

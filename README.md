@@ -27,7 +27,7 @@ npm run icon       # regenerate build/icon.ico + icon.png
 ```
 
 ## Features
-- **Library** with Years / Months / Days / All Photos levels and a timeline scrubber; Favorites, Videos, Screenshots, Recently Added
+- **Library** with Years / Months / Days / All Photos levels and a timeline scrubber; Favorites, Videos, Recently Added
 - **Search** – text + people + place + date range + camera + photo/video + favorites, with saved searches
 - **Memories** – Immich "on this day" plus generated trips; **Export video** (1080p MP4 with music)
 - **Albums**, **People**, **Places** – each opens with a **Shuffle Slideshow** hero

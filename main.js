@@ -137,6 +137,24 @@ async function immichFetch(p, opts = {}) {
 
 // ---------- window ----------
 
+// Streams an asset's original file to `dest`, reporting progress to the renderer.
+async function fetchOriginalTo(id, dest, sender) {
+  const res = await net.fetch(base() + '/api/assets/' + id + '/original', { headers: { 'x-api-key': settings.apiKey } });
+  if (!res.ok) throw new Error('Server answered ' + res.status + ' ' + res.statusText);
+  const total = Number(res.headers.get('content-length')) || 0;
+  let got = 0, last = 0;
+  const counter = new Transform({ transform(chunk, _enc, cb) {
+    got += chunk.length;
+    const now = Date.now();
+    if (now - last > 150) { last = now; sender.send('download:progress', { id, got, total }); }
+    cb(null, chunk);
+  } });
+  try {
+    await pipeline(Readable.fromWeb(res.body), counter, fs.createWriteStream(dest));
+  } catch (err) { try { fs.unlinkSync(dest); } catch { /* partial file already gone */ } throw err; }
+  sender.send('download:progress', { id, got: total || got, total: total || got });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1480, height: 920, minWidth: 980, minHeight: 640,
@@ -152,8 +170,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.on('closed', () => { mainWin = null; });
+  win.on('enter-full-screen', () => win.webContents.send('fullscreen', true));
+  win.on('leave-full-screen', () => win.webContents.send('fullscreen', false));
   // F12 / Ctrl+Shift+I open DevTools (handy for reporting problems)
   win.webContents.on('before-input-event', (_e, i) => {
+    if (i.type === 'keyDown' && i.key === 'F11') { win.setFullScreen(!win.isFullScreen()); return; }
     if (i.type === 'keyDown' && (i.key === 'F12' || (i.control && i.shift && i.key.toLowerCase() === 'i'))) win.webContents.toggleDevTools();
   });
   return win;
@@ -290,23 +311,30 @@ app.whenReady().then(() => {
       if (r.canceled || !r.filePath) return null;
       dest = r.filePath;
     }
-    const res = await net.fetch(base() + '/api/assets/' + id + '/original', { headers: { 'x-api-key': settings.apiKey } });
-    if (!res.ok) throw new Error('Server answered ' + res.status + ' ' + res.statusText);
-    const total = Number(res.headers.get('content-length')) || 0;
-    let got = 0, last = 0;
-    const counter = new Transform({ transform(chunk, _enc, cb) {
-      got += chunk.length;
-      const now = Date.now();
-      if (now - last > 150) { last = now; e.sender.send('download:progress', { id, got, total }); }
-      cb(null, chunk);
-    } });
-    try {
-      await pipeline(Readable.fromWeb(res.body), counter, fs.createWriteStream(dest));
-    } catch (err) { try { fs.unlinkSync(dest); } catch { /* partial file already gone */ } throw err; }
-    e.sender.send('download:progress', { id, got: total || got, total: total || got });
+    await fetchOriginalTo(id, dest, e.sender);
+    return dest;
+  });
+
+  // Save the original into a temp folder and open it with whatever app Windows uses for that file type
+  // (the built-in player can't decode every format, e.g. HEVC from iPhones).
+  ipcMain.handle('asset:open', async (e, { id, name }) => {
+    const dir = path.join(app.getPath('temp'), 'Librimmich-open');
+    fs.mkdirSync(dir, { recursive: true });
+    const fname = path.basename(String(name || id)).replace(/[<>:"/\|?*]+/g, '_') || id;
+    const dest = path.join(dir, id.slice(0, 8) + '-' + fname);
+    if (!fs.existsSync(dest)) await fetchOriginalTo(id, dest, e.sender);
+    const err = await shell.openPath(dest);
+    if (err) throw new Error(err);
     return dest;
   });
   ipcMain.handle('app:version', () => app.getVersion());
+  // Full screen for the whole window; pass true/false to force it, nothing to toggle.
+  ipcMain.handle('window:fullscreen', (e, want) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win) return false;
+    win.setFullScreen(typeof want === 'boolean' ? want : !win.isFullScreen());
+    return win.isFullScreen();
+  });
   ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
 
   createWindow();

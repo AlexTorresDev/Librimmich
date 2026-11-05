@@ -134,7 +134,6 @@ function libraryView(el) {
 export function mediaView(el, kind) {
   const defs = {
     videos: { title: 'Videos', sub: 'Everything you’ve recorded', filter: { type: 'VIDEO' }, empty: 'No videos found.' },
-    screenshots: { title: 'Screenshots', sub: 'Photos whose filename contains “Screenshot”', filter: { type: 'IMAGE', originalFileName: 'Screenshot' }, empty: 'No screenshots found.' },
     recent: { title: 'Recently Added', sub: 'Uploaded to Immich in the last 30 days', filter: { createdAfter: new Date(Date.now() - 30 * 864e5).toISOString() }, empty: 'Nothing was added in the last 30 days.' },
   };
   const d = defs[kind];

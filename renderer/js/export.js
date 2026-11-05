@@ -30,10 +30,14 @@ function blurred(bmp) {
  * Records a title card + up to 36 photos of a memory (Ken Burns, crossfades, captions) and an
  * ambient soundtrack into a video file. MediaRecorder works in real time, so a 30-photo memory takes ~2 minutes.
  */
-export async function exportMemory({ title, subtitle, assets }) {
+export async function exportMemory({ title, subtitle, assets, maxSeconds = 120, keepOrder = false }) {
   if (!window.MediaRecorder) throw new Error('Video recording isn’t available in this app.');
-  const imgs = spreadPick(assets.filter((a) => !isVideo(a)), Math.min(36, assets.length))
-    .sort((a, b) => assetDate(a) - assetDate(b));
+  // Cap the video at maxSeconds (default 2 minutes): title card + N photos + end card.
+  const maxPhotos = Math.max(1, Math.floor((maxSeconds - TITLE_S - END_S) / PHOTO_S));
+  const photos = assets.filter((a) => !isVideo(a));
+  const imgs = keepOrder
+    ? photos.slice(0, maxPhotos) // the order the slideshow is playing in
+    : spreadPick(photos, Math.min(maxPhotos, photos.length)).sort((a, b) => assetDate(a) - assetDate(b));
   if (!imgs.length) throw new Error('This memory has no photos to export.');
 
   const bar = h('div', { class: 'xp-bar' }, h('i'));

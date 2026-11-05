@@ -1,6 +1,6 @@
 import { h, icon, plural, toast } from '../util.js';
-import { api, personUrl } from '../api.js';
-import { assetStream } from '../grid.js';
+import { api, personUrl, fetchMany } from '../api.js';
+import { staticTimeline } from '../grid.js';
 import { pageHeader } from '../components.js';
 
 // ---------- saved searches (stored on this PC) ----------
@@ -18,7 +18,8 @@ export function parseSearchArg(arg) {
   try { const o = JSON.parse(s); if (o && typeof o === 'object') return o; } catch { /* plain text query */ }
   return { query: s };
 }
-export const isEmpty = (f) => !Object.values(f).some((v) => (Array.isArray(v) ? v.length : v !== undefined && v !== '' && v !== false));
+// `sort` only changes how results are ordered, so it doesn't count as a filter.
+export const isEmpty = (f) => !Object.entries(f).some(([k, v]) => k !== 'sort' && (Array.isArray(v) ? v.length : v !== undefined && v !== '' && v !== false));
 
 // UI filter -> Immich search body
 export function toApi(f) {
@@ -94,6 +95,9 @@ export async function searchView(el, { f = {} }) {
   drawType();
   const fav = h('input', { type: 'checkbox', checked: !!state.fav, onchange: (e) => { state.fav = e.target.checked; } });
 
+  const sortSel = h('select', { class: 'sel' },
+    [['desc', 'Newest first'], ['asc', 'Oldest first'], ['relevance', 'Best match (text search)']].map(([v, l]) =>
+      h('option', { value: v, selected: (state.sort || (f.query ? 'relevance' : 'desc')) === v }, l)));
   const field = (label, ...kids) => h('div', { class: 'sf-field' }, h('label', {}, label), h('div', { class: 'sf-row' }, ...kids));
   const saveRow = h('div', { class: 'sf-saverow' });
 
@@ -108,7 +112,8 @@ export async function searchView(el, { f = {} }) {
       field('Show', typeSeg, h('label', { class: 'check inline' }, fav, h('span', {}, 'Favorites only')))),
     h('div', { class: 'sf-actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => { location.hash = searchHref({}); window.dispatchEvent(new HashChangeEvent('hashchange')); } }, 'Reset'),
-      h('button', { type: 'button', class: 'btn', html: `${icon('heart', 15)} Save this search`, onclick: () => openSave() })),
+      h('button', { type: 'button', class: 'btn', html: `${icon('heart', 15)} Save this search`, onclick: () => openSave() }),
+      h('label', { class: 'sf-sort' }, h('span', {}, 'Sort by'), sortSel)),
     saveRow);
 
   function read() {
@@ -161,14 +166,37 @@ export async function searchView(el, { f = {} }) {
   drawSaved();
 
   // ----- results -----
-  let stream = null;
+  // The whole result set is loaded (up to CAP) so it can be sorted here and browsed with the timeline.
+  const CAP = 5000;
+  let view = null, found = null, gone = false;
+  const summary = h('div', { class: 'sf-summary' });
+  const body = h('div', { class: 'sf-body' });
+  const effectiveSort = () => (state.sort === 'relevance' && !f.query ? 'desc' : state.sort || (f.query ? 'relevance' : 'desc'));
+  function renderResults() {
+    view?.destroy(); view = null;
+    body.replaceChildren();
+    if (!found) return;
+    if (!found.length) { body.append(h('p', { class: 'empty' }, 'No photos match these filters.')); return; }
+    const order = effectiveSort();
+    view = order === 'relevance' ? staticTimeline(found, { grouped: false }) : staticTimeline(found, { order });
+    body.append(view.el);
+  }
   if (!isEmpty(f)) {
-    const api2 = toApi(f);
-    results.append(h('div', { class: 'sf-summary' }, 'Results'));
-    stream = assetStream(api2, { emptyText: 'No photos match these filters.', timeline: false });
-    results.append(stream.el);
+    results.append(summary, body);
+    summary.textContent = 'Searching…';
+    fetchMany(toApi(f), CAP).then((items) => {
+      if (gone) return;
+      found = items;
+      summary.textContent = `${plural(items.length, 'result')}${items.length >= CAP ? ` (showing the first ${CAP.toLocaleString()})` : ''}`;
+      renderResults();
+    }).catch((e) => { if (!gone) summary.textContent = `Search failed: ${e.message}`; });
   } else {
     results.append(h('p', { class: 'empty' }, 'Choose one or more filters above, then press Search.'));
   }
-  return { title: 'Search', destroy: () => stream?.destroy() };
+  sortSel.onchange = () => {
+    state.sort = sortSel.value;
+    try { history.replaceState(null, '', searchHref(read())); } catch { /* ignore */ }
+    renderResults();
+  };
+  return { title: 'Search', destroy: () => { gone = true; view?.destroy(); } };
 }
