@@ -55,7 +55,7 @@ button, input, select { font: inherit; color: inherit; }
 .search input { width: 100%; height: 32px; padding: 0 12px 0 33px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-raise); outline: none; user-select: text; }
 .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
 .content { flex: 1; overflow-y: auto; overflow-x: hidden; }
-.page { padding: 4px 22px 60px; min-height: 100%; animation: fadeIn .28s ease both; }
+.page { padding: 4px 22px 60px; min-height: 100%; animation: fadeIn .28s ease; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; margin: 10px 2px 18px; }
@@ -452,3 +452,29 @@ button, input, select { font: inherit; color: inherit; }
 .btn.danger { background: #ff453a; border-color: transparent; color: #fff; font-weight: 700; } .btn.danger:hover:not(:disabled) { filter: brightness(1.1); background: #ff453a; } .btn.danger:disabled { opacity: .4; }
 .cu-done { text-align: center; padding: 70px 10px; } .cu-done h2 { margin: 16px 0 6px; font-size: 26px; } .cu-done p { color: var(--muted); margin: 0 0 22px; }
 .cu-check { width: 76px; height: 76px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #30d158; box-shadow: 0 10px 26px rgba(48,209,88,.4); }
+
+/* Clean Up: full screen + zoom */
+.cu-card .cu-media img { transform-origin: center; will-change: transform; }
+.cu-zoom { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; backdrop-filter: blur(8px); z-index: 3; white-space: nowrap; }
+.cu.big { position: fixed; inset: 0; z-index: 60; max-width: none; margin: 0; padding: 8px 22px 14px; background: var(--bg); display: flex; flex-direction: column; animation: fadeIn .2s ease both; }
+.cu.big .cu-top { padding-right: 150px; margin: 4px 0 8px; -webkit-app-region: drag; } .cu.big .cu-top button { -webkit-app-region: no-drag; }
+.is-fs .cu.big .cu-top { padding-right: 0; }
+.cu.big .cu-stage { flex: 1; height: auto; min-height: 0; }
+.cu.big .cu-card { width: min(1500px, 100%); border-radius: 18px; }
+.cu.big .cu-controls { margin: 12px 0 2px; } .cu.big .cu-hint { margin-top: 4px; }
+.cu.big .cu-bar { margin-bottom: 8px; }
+
+/* Clean Up: autoplay video + savings */
+.cu-media video { pointer-events: none; max-width: 100%; max-height: 100%; }
+.cu-video { background: #000; }
+.cu-vctl { position: absolute; right: 14px; bottom: 74px; display: flex; gap: 8px; z-index: 4; }
+.cu-vbtn { width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(8px); } .cu-vbtn:hover { background: rgba(0,0,0,.75); }
+.cu-vtag { position: absolute; left: 14px; top: 14px; color: #fff; filter: drop-shadow(0 1px 3px #000); }
+.cu-vfail { position: absolute; left: 14px; right: 14px; top: 60px; padding: 8px 12px; border-radius: 12px; background: rgba(0,0,0,.65); color: #fff; font-size: 12.5px; text-align: center; z-index: 4; }
+.cu-stats { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; margin: 0 2px 16px; padding: 16px 20px; border-radius: 18px; background: linear-gradient(135deg, rgba(48,209,88,.16), rgba(10,132,255,.14)); border: 1px solid var(--line); }
+.cu-stat-big { display: flex; flex-direction: column; } .cu-stat-big b { font-size: 34px; letter-spacing: -1px; line-height: 1.05; } .cu-stat-big span, .cu-stat-small span { color: var(--muted); font-size: 12.5px; }
+.cu-stat-small { display: flex; flex-direction: column; } .cu-stat-small b { font-size: 20px; }
+.cu-stats .cu-mini { margin-left: auto; }
+.cu-delrow { display: flex; align-items: center; gap: 14px; } .cu-size { color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.cu-freed { display: flex; flex-direction: column; align-items: center; margin: 4px 0 6px; } .cu-freed b { font-size: 52px; letter-spacing: -2px; line-height: 1; background: linear-gradient(90deg, #30d158, #0a84ff); -webkit-background-clip: text; background-clip: text; color: transparent; } .cu-freed span { color: var(--muted); }
+.cu-total { margin: -8px 0 20px; padding: 8px 16px; display: inline-block; border-radius: 999px; background: var(--hover); font-size: 13px; color: var(--muted); }
