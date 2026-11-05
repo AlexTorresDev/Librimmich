@@ -1,5 +1,5 @@
-import { h, icon, toast, plural, assetDate, monthKey, fmtDay, placeOf, releaseVideos } from '../util.js';
-import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo } from '../api.js';
+import { h, icon, toast, plural, assetDate, monthKey, fmtDay, placeOf, releaseVideos, fmtBytes } from '../util.js';
+import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo, assetDetail } from '../api.js';
 
 // Clean Up: swipe through one month of photos (left = delete, right = keep), review what you marked,
 // confirm, and only then does anything leave the server. Nothing is deleted before the final confirmation.
@@ -15,6 +15,19 @@ const saveProgress = (key, decisions) => {
     localStorage.setItem(PROGRESS(key), JSON.stringify(Object.fromEntries(decisions)));
   } catch { /* storage unavailable: progress just won't be remembered */ }
 };
+// Lifetime totals for this feature, kept on this PC so the savings are always visible.
+const STATS_KEY = 'librimmich.cleanup.stats';
+const loadStats = () => { try { return { bytes: 0, items: 0, runs: 0, ...JSON.parse(localStorage.getItem(STATS_KEY) || '{}') }; } catch { return { bytes: 0, items: 0, runs: 0 }; } };
+function addStats(bytes, items) {
+  const s = loadStats();
+  s.bytes += bytes; s.items += items; s.runs += 1; s.last = Date.now();
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
+  return s;
+}
+const sizeOf = (a) => Number(a.exifInfo?.fileSizeInByte) || 0;
+const MUTE_KEY = 'librimmich.cleanup.mute';
+const mutedPref = () => { try { return localStorage.getItem(MUTE_KEY) !== '0'; } catch { return true; } };
+
 const includeVideos = () => { try { return localStorage.getItem(VIDEOS_KEY) !== '0'; } catch { return true; } };
 
 // ======================= month picker =======================
@@ -25,6 +38,14 @@ export async function cleanupHomeView(el) {
     h('div', { class: 'cu-note' }, h('span', { html: icon('info', 16) }),
       h('span', {}, 'Nothing is deleted while you swipe. At the end you review everything you marked and confirm; deleted photos go to Immich’s trash unless you choose permanent deletion.')),
     h('label', { class: 'check', style: { margin: '4px 2px 14px' } }, vids, h('span', {}, 'Include videos')));
+  const st = loadStats();
+  if (st.runs) {
+    el.append(h('div', { class: 'cu-stats' },
+      h('div', { class: 'cu-stat-big' }, h('b', {}, fmtBytes(st.bytes)), h('span', {}, 'cleared with Clean Up')),
+      h('div', { class: 'cu-stat-small' }, h('b', {}, st.items.toLocaleString()), h('span', {}, st.items === 1 ? 'photo or video' : 'photos & videos')),
+      h('div', { class: 'cu-stat-small' }, h('b', {}, String(st.runs)), h('span', {}, st.runs === 1 ? 'clean-up' : 'clean-ups')),
+      h('button', { class: 'cu-mini', title: 'Reset this counter', onclick: (e) => { try { localStorage.removeItem(STATS_KEY); } catch { /* ignore */ } e.currentTarget.closest('.cu-stats').remove(); } }, 'Reset')));
+  }
   const body = h('div', {}, h('div', { class: 'stream-status' }, 'Loading months…'));
   el.append(body);
 
@@ -159,17 +180,32 @@ export async function cleanupMonthView(el, { key }) {
     undoBtn.disabled = !history.length;
   }
 
+  // The photo on top of the pile plays automatically if it's a video (muted unless you turn sound on; the choice is remembered).
+  function videoMedia(a, depth) {
+    const poster = thumbUrl(a.id, 'preview');
+    if (depth !== 0) return h('div', { class: 'cu-vwrap' }, h('img', { src: poster, draggable: 'false', alt: '' }), h('span', { class: 'cu-vtag', html: icon('video', 16) }));
+    const v = h('video', { class: 'cu-video', src: videoUrl(a.id), poster, autoplay: true, loop: true, playsinline: true });
+    v.muted = mutedPref();
+    const wrap = h('div', { class: 'cu-vwrap' }, v);
+    const muteBtn = h('button', { class: 'cu-vbtn', title: 'Sound on/off', onclick: () => { v.muted = !v.muted; try { localStorage.setItem(MUTE_KEY, v.muted ? '1' : '0'); } catch { /* ignore */ } paint(); } });
+    const playBtn = h('button', { class: 'cu-vbtn', title: 'Pause / play (Space)', onclick: () => toggle() });
+    const toggle = () => { if (v.paused) v.play().catch(() => {}); else v.pause(); };
+    const paint = () => { muteBtn.innerHTML = icon(v.muted ? 'mute' : 'volume', 18); playBtn.innerHTML = icon(v.paused ? 'play' : 'pause', 18); };
+    v.addEventListener('play', paint); v.addEventListener('pause', paint);
+    v.togglePlay = toggle;
+    let retried = false;
+    v.addEventListener('error', () => {
+      if (!retried) { retried = true; v.src = originalUrl(a.id); v.play().catch(() => {}); return; } // try the original file if the playback stream fails
+      wrap.append(h('div', { class: 'cu-vfail' }, 'This video can’t play here — you can still decide from the preview.'));
+    });
+    v.play().catch(() => { v.muted = true; paint(); v.play().catch(() => {}); }); // autoplay with sound can be refused: fall back to muted
+    wrap.append(h('div', { class: 'cu-vctl' }, playBtn, muteBtn));
+    paint();
+    return wrap;
+  }
+
   function makeCard(a, depth) {
-    const media = isVideo(a)
-      ? h('div', { class: 'cu-vwrap' }, h('img', { src: thumbUrl(a.id, 'preview'), draggable: 'false', alt: '' }),
-        h('button', { class: 'cu-play', title: 'Play', html: icon('play', 30), onclick: (ev) => {
-          ev.stopPropagation();
-          const wrap = ev.currentTarget.parentNode;
-          releaseVideos(wrap);
-          ev.currentTarget.remove();
-          wrap.querySelector('img').replaceWith(h('video', { src: videoUrl(a.id), controls: true, autoplay: true, playsinline: true }));
-        } }))
-      : h('img', { src: thumbUrl(a.id, 'preview'), draggable: 'false', alt: '' });
+    const media = isVideo(a) ? videoMedia(a, depth) : h('img', { src: thumbUrl(a.id, 'preview'), draggable: 'false', alt: '' });
     const card = h('div', { class: `cu-card d${depth}` },
       h('img', { class: 'cu-bg', src: thumbUrl(a.id, 'thumbnail'), alt: '', draggable: 'false' }),
       h('div', { class: 'cu-media' }, media),
@@ -270,11 +306,24 @@ export async function cleanupMonthView(el, { key }) {
     const permanent = h('input', { type: 'checkbox' });
     const delBtn2 = h('button', { class: 'btn danger', onclick: () => confirmDelete() });
     const grid = h('div', { class: 'cu-grid' });
+    const sizeLabel = h('span', { class: 'cu-size' });
+    const freed = () => { let b = 0, unknown = 0; for (const a of marked) { if (rescued.has(a.id)) continue; const s = sizeOf(a); if (s) b += s; else unknown++; } return { b, unknown }; };
     const refresh = () => {
       const n = marked.length - rescued.size;
       delBtn2.innerHTML = `${icon('close', 15)} Delete ${n} ${n === 1 ? 'item' : 'items'}`;
       delBtn2.disabled = n === 0;
+      const { b, unknown } = freed();
+      sizeLabel.textContent = n ? `Frees ${unknown ? 'at least ' : ''}${fmtBytes(b)}` : '';
     };
+    // some servers leave the file size out of list results: fetch those few individually so the total is right
+    (async () => {
+      const need = marked.filter((a) => !sizeOf(a)).slice(0, 300);
+      for (let i = 0; i < need.length; i += 4) {
+        await Promise.all(need.slice(i, i + 4).map((a) => assetDetail(a.id).then((d) => { a.exifInfo = { ...(a.exifInfo || {}), ...(d.exifInfo || {}) }; }).catch(() => {})));
+        if (dead || !root.isConnected) return;
+        refresh();
+      }
+    })();
     for (const a of marked) {
       const t = h('div', { class: 'cu-thumb', title: 'Click to keep this one after all', onclick: () => {
         if (rescued.has(a.id)) { rescued.delete(a.id); t.classList.remove('rescued'); } else { rescued.add(a.id); t.classList.add('rescued'); }
@@ -298,7 +347,7 @@ export async function cleanupMonthView(el, { key }) {
       grid,
       marked.length ? h('div', { class: 'cu-actions' },
         h('label', { class: 'check' }, permanent, h('span', {}, 'Delete permanently (skip Immich’s trash — can’t be undone)')),
-        delBtn2) : null,
+        h('div', { class: 'cu-delrow' }, sizeLabel, delBtn2)) : null,
       h('div', { class: 'cu-actions' }, h('a', { class: 'btn', href: '#/cleanup' }, 'Done for now'))));
     refresh();
 
@@ -306,11 +355,13 @@ export async function cleanupMonthView(el, { key }) {
       const ids2 = marked.filter((a) => !rescued.has(a.id)).map((a) => a.id);
       if (!ids2.length) return;
       const force = permanent.checked;
+      const sel = marked.filter((a) => !rescued.has(a.id));
+      const bytes = sel.reduce((t, a) => t + sizeOf(a), 0);
       const ok = h('button', { class: 'btn danger' }, `${force ? 'Permanently delete' : 'Move to trash'} · ${ids2.length}`);
       const cancel = h('button', { class: 'btn', onclick: () => modal.remove() }, 'Cancel');
       const msg = h('p', { class: 'lead' }, force
-        ? `${plural(ids2.length, 'item')} will be permanently deleted from your Immich server. This can’t be undone.`
-        : `${plural(ids2.length, 'item')} will be moved to Immich’s trash. You can restore them from Trash in Immich until it’s emptied.`);
+        ? `${plural(ids2.length, 'item')}${bytes ? ` (${fmtBytes(bytes)})` : ''} will be permanently deleted from your Immich server. This can’t be undone.`
+        : `${plural(ids2.length, 'item')}${bytes ? ` (${fmtBytes(bytes)})` : ''} will be moved to Immich’s trash. You can restore them from Trash in Immich until it’s emptied.`);
       const modal = h('div', { class: 'modal' }, h('div', { class: 'modal-card' },
         h('h2', {}, `Delete ${plural(ids2.length, 'item')}?`), msg, h('div', { class: 'modal-actions' }, cancel, ok)));
       ok.onclick = async () => {
@@ -326,7 +377,8 @@ export async function cleanupMonthView(el, { key }) {
             saveProgress(key, decisions);
           }
           modal.remove();
-          finished(done, force);
+          const stats = addStats(bytes, done);
+          finished(done, force, bytes, stats);
         } catch (e) {
           ok.disabled = cancel.disabled = false;
           ok.textContent = 'Try again';
@@ -339,13 +391,15 @@ export async function cleanupMonthView(el, { key }) {
     }
   }
 
-  function finished(n, force) {
+  function finished(n, force, bytes, stats) {
     dead = true;
     setBig(false);
     root.replaceChildren(h('div', { class: 'cu-done' },
       h('div', { class: 'cu-check', html: icon('heart', 34) }),
+      bytes ? h('div', { class: 'cu-freed' }, h('b', {}, fmtBytes(bytes)), h('span', {}, force ? 'freed on your server' : 'cleared out of your library')) : null,
       h('h2', {}, `${plural(n, 'item')} ${force ? 'deleted' : 'moved to the trash'}`),
-      h('p', {}, force ? 'They’re gone from your server.' : 'You can restore them from Trash in Immich if you change your mind.'),
+      h('p', {}, force ? 'They’re gone from your server.' : 'They’re in Immich’s trash now — the disk space comes back when the trash is emptied, and you can restore them until then.'),
+      stats ? h('div', { class: 'cu-total' }, `All-time with Clean Up: ${fmtBytes(stats.bytes)} · ${stats.items.toLocaleString()} items · ${plural(stats.runs, 'clean-up')}`) : null,
       h('a', { class: 'btn primary', href: '#/cleanup', onclick: () => setTimeout(() => location.reload(), 0) }, 'Back to months')));
   }
 
@@ -357,6 +411,7 @@ export async function cleanupMonthView(el, { key }) {
     if (e.key === 'ArrowLeft') decide('del');
     else if (e.key === 'ArrowRight') decide('keep');
     else if (e.key.toLowerCase() === 'z' || e.key === 'Backspace') undo();
+    else if (e.key === ' ') { const v = stage.querySelector('.cu-card.d0 video'); if (v?.togglePlay) { e.preventDefault(); v.togglePlay(); } }
     else if (e.key.toLowerCase() === 'f') setBig(!big);
     else if (e.key === 'Escape' && (z.s > 1.01 || big)) { if (z.s > 1.01) { z.s = 1; clampPan(); applyZoom(true); } else setBig(false); }
     else if (e.key === '+' || e.key === '=') { const r = zoomCard?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s * 1.4, true); }
