@@ -1,5 +1,5 @@
 import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration } from './util.js';
-import { thumbUrl, searchAssets, isVideo } from './api.js';
+import { thumbUrl, searchAssets, isVideo, assetDetail } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 
@@ -20,8 +20,35 @@ export function tile(a, onOpen) {
   const el = h('a', { class: 'jitem', style: { width: `${ar * ROW_H}px`, flexGrow: String(ar * ROW_H) }, onclick: onOpen });
   el.append(h('i', { style: { paddingBottom: `${100 / ar}%` } }));
   el.append(h('img', { src: thumbUrl(a.id), loading: 'lazy', decoding: 'async', alt: '', draggable: 'false' }));
-  if (isVideo(a)) el.append(h('span', { class: 'badge', html: `${icon('video', 11)} ${fmtDuration(parseDuration(a.duration))}` }));
+  if (isVideo(a)) el.append(videoBadge(a));
   if (a.isFavorite) el.append(h('span', { class: 'fav', html: icon('heart', 14) }));
+  return el;
+}
+
+// Video length badge. Some servers return 0 or nothing for `duration` in list results, so in that
+// case show just the icon and fetch the real length from the asset's detail as it scrolls into view.
+const pendingDur = [];
+let durActive = 0;
+function pumpDurations() {
+  while (durActive < 4 && pendingDur.length) {
+    const job = pendingDur.shift();
+    durActive++;
+    assetDetail(job.a.id).then((d) => {
+      const sec = parseDuration(d.duration);
+      if (sec > 0) { job.a.duration = d.duration; job.set(sec); }
+    }).catch(() => {}).finally(() => { durActive--; pumpDurations(); });
+  }
+}
+const durObserver = new IntersectionObserver((es) => {
+  for (const e of es) if (e.isIntersecting) { durObserver.unobserve(e.target); const job = e.target._durJob; if (job) { pendingDur.push(job); pumpDurations(); } }
+}, { rootMargin: '300px' });
+
+function videoBadge(a) {
+  const el = h('span', { class: 'badge' });
+  const set = (sec) => { el.innerHTML = `${icon('video', 11)}${sec > 0 ? ' ' + fmtDuration(sec) : ''}`; };
+  const sec = parseDuration(a.duration);
+  set(sec);
+  if (sec <= 0) { el._durJob = { a, set }; durObserver.observe(el); }
   return el;
 }
 

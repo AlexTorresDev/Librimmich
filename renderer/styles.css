@@ -350,3 +350,8 @@ button, input, select { font: inherit; color: inherit; }
 /* month placeholders */
 .mph-title { margin-bottom: 8px; }
 .dayh { margin: 18px 2px 8px; font-size: 17px; letter-spacing: -.2px; }
+
+/* memories: animate a card only once, show calm placeholders while trips are gathered */
+.memory { animation: none; }
+.memory.in { animation: fadeIn .45s ease both; }
+.memory-sk { background: linear-gradient(100deg, var(--skel) 30%, rgba(128,128,140,.25) 50%, var(--skel) 70%) 0 0 / 300% 100%; animation: shimmer 1.6s infinite linear; box-shadow: none; pointer-events: none; }

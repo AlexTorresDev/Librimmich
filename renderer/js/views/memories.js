@@ -68,16 +68,24 @@ export async function memoriesView(el) {
   const list = [];
   let dead = false;
   const fromCache = memCache && Date.now() - memCache.t < 10 * 60 * 1000;
-  const draw = () => {
+  // Cards are created once and then only moved, never rebuilt, so nothing flickers while trips arrive.
+  const cards = new Map();
+  const skeletons = Array.from({ length: 3 }, () => h('div', { class: 'memory memory-sk' }));
+  const draw = (final = false) => {
     if (dead) return;
     list.sort((a, b) => (a.kind === 'day' ? -1 : 0) - (b.kind === 'day' ? -1 : 0) || b.end - a.end);
-    grid.replaceChildren(...list.map((m, i) => memoryCard(m, i)));
+    const els = list.map((mem, i) => {
+      let c = cards.get(mem.id);
+      if (!c) { c = memoryCard(mem, i); cards.set(mem.id, c); }
+      return c;
+    });
+    grid.replaceChildren(...els, ...(final ? [] : skeletons));
   };
 
   if (fromCache) {
     list.push(...memCache.list);
     status.textContent = '';
-    draw();
+    draw(true);
     return { title: 'Memories', destroy: () => { dead = true; } };
   }
 
@@ -114,7 +122,6 @@ export async function memoriesView(el) {
             const m = build({ id: `t-${city}-${d0.getTime()}`, kind: 'trip', title: city, subtitle: `${fmtRange(d0, d1)}${country ? ' · ' + country : ''}`, assets: trip, place: [city, country].filter(Boolean).join(', ') });
             list.push(m);
           }
-          draw();
         } catch { /* skip this city */ }
       }
     };
@@ -122,7 +129,7 @@ export async function memoriesView(el) {
   } catch { /* no geodata */ }
 
   status.textContent = list.length ? '' : 'No memories yet — add dated, geotagged photos to Immich and they’ll gather here.';
-  draw();
+  draw(true);
   if (!dead && list.length) memCache = { t: Date.now(), list: list.slice() };
   return { title: 'Memories', destroy: () => { dead = true; } };
 }
@@ -135,7 +142,7 @@ function mosaic(m, count = 5) {
 
 function memoryCard(m, i) {
   const variant = i === 0 ? 'feature' : `v${i % 3}`;
-  return h('a', { class: `memory ${variant}`, href: `#/memories/${encodeURIComponent(m.id)}` },
+  return h('a', { class: `memory in ${variant}`, href: `#/memories/${encodeURIComponent(m.id)}` },
     mosaic(m, i === 0 ? 7 : 5),
     h('div', { class: 'memory-shade' }),
     h('div', { class: 'memory-text' },

@@ -96,13 +96,22 @@ export const placeOf = (a) => {
   return [e.city, e.country].filter(Boolean).join(', ');
 };
 
+// Immich sends "0:00:05.000000", "00:01:05", a number of seconds, or (rarely) ISO-8601 "PT1M5S".
 export const parseDuration = (s) => {
-  if (!s) return 0;
-  const p = String(s).split(':').map(Number);
-  if (p.length < 3 || p.some(Number.isNaN)) return 0;
-  return p[0] * 3600 + p[1] * 60 + p[2];
+  if (s == null || s === '') return 0;
+  if (typeof s === 'number') return Number.isFinite(s) ? s : 0;
+  const str = String(s).trim();
+  const iso = str.match(/^PT?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+  if (iso && /[HMS]/i.test(str)) return (+iso[1] || 0) * 3600 + (+iso[2] || 0) * 60 + (+iso[3] || 0);
+  const p = str.split(':').map(Number);
+  if (p.some(Number.isNaN)) return 0;
+  return p.reduce((acc, v) => acc * 60 + v, 0); // [h,m,s], [m,s] or [s]
 };
-export const fmtDuration = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+export const fmtDuration = (sec) => {
+  const t = Math.round(sec);
+  const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+};
 
 export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
