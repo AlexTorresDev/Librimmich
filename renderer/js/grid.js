@@ -1,4 +1,4 @@
-import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration } from './util.js';
+import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration, releaseVideos } from './util.js';
 import { thumbUrl, videoUrl, searchAssets, isVideo, isLivePhoto, assetDetail } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
@@ -20,11 +20,47 @@ export function tile(a, onOpen) {
   const el = h('a', { class: 'jitem', style: { width: `${ar * ROW_H}px`, flexGrow: String(ar * ROW_H) }, onclick: onOpen });
   el.append(h('i', { style: { paddingBottom: `${100 / ar}%` } }));
   el.append(h('img', { src: thumbUrl(a.id), loading: 'lazy', decoding: 'async', alt: '', draggable: 'false' }));
-  if (isVideo(a)) el.append(videoBadge(a));
+  if (isVideo(a)) { el.append(videoBadge(a)); attachPreview(el, a); }
   if (a.isFavorite) el.append(h('span', { class: 'fav', html: icon('heart', 14) }));
   if (isLivePhoto(a)) el.append(h('span', { class: 'livebadge', title: 'Live Photo', html: icon('live', 14) }));
   return el;
 }
+
+// Hover preview: rest the mouse on a video tile and it plays, muted, right in the grid. Only one plays at a time,
+// it starts after a short pause (so sweeping across the grid doesn't fire off requests), and leaving the tile stops it and
+// cancels the download.
+let preview = null; // { tile, video, start, cap }
+function stopPreview() {
+  if (!preview) return;
+  clearTimeout(preview.start); clearTimeout(preview.cap);
+  releaseVideos(preview.tile);
+  preview.video?.remove();
+  preview.tile.classList.remove('previewing');
+  preview = null;
+}
+function attachPreview(tile, a) {
+  tile.addEventListener('mouseenter', () => {
+    stopPreview();
+    const st = { tile, video: null, start: 0, cap: 0 };
+    preview = st;
+    st.start = setTimeout(() => {
+      if (preview !== st) return;
+      const v = document.createElement('video');
+      v.className = 'jpreview';
+      v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+      v.addEventListener('playing', () => tile.classList.add('previewing'));
+      v.addEventListener('error', () => { if (preview === st) stopPreview(); }); // can't be played here (e.g. HEVC): just keep the still
+      v.src = videoUrl(a.id);
+      st.video = v;
+      tile.append(v);
+      v.play().catch(() => {});
+      st.cap = setTimeout(() => { if (preview === st) stopPreview(); }, 20000); // never stream indefinitely
+    }, 450);
+  });
+  tile.addEventListener('mouseleave', () => { if (preview?.tile === tile) stopPreview(); });
+  tile.addEventListener('click', () => stopPreview());
+}
+window.addEventListener('blur', () => stopPreview());
 
 // Video length badge. Some servers return 0 or nothing for `duration` in list results, so in that
 // case show just the icon and fetch the real length from the asset's detail as it scrolls into view.

@@ -478,3 +478,7 @@ button, input, select { font: inherit; color: inherit; }
 .cu-delrow { display: flex; align-items: center; gap: 14px; } .cu-size { color: var(--muted); font-size: 13.5px; font-weight: 600; }
 .cu-freed { display: flex; flex-direction: column; align-items: center; margin: 4px 0 6px; } .cu-freed b { font-size: 52px; letter-spacing: -2px; line-height: 1; background: linear-gradient(90deg, #30d158, #0a84ff); -webkit-background-clip: text; background-clip: text; color: transparent; } .cu-freed span { color: var(--muted); }
 .cu-total { margin: -8px 0 20px; padding: 8px 16px; display: inline-block; border-radius: 999px; background: var(--hover); font-size: 13px; color: var(--muted); }
+
+/* video hover preview */
+.jpreview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; pointer-events: none; background: #000; }
+.jitem.previewing .jpreview { opacity: 1; } .jitem .badge { z-index: 2; } .jitem .fav, .jitem .livebadge { z-index: 2; }
