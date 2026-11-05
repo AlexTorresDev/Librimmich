@@ -1,0 +1,298 @@
+import { h, icon, toast, plural, assetDate, monthKey, fmtDay, placeOf, releaseVideos } from '../util.js';
+import { api, searchAssets, thumbUrl, videoUrl, timelineMonths, isVideo } from '../api.js';
+
+// Clean Up: swipe through one month of photos (left = delete, right = keep), review what you marked,
+// confirm, and only then does anything leave the server. Nothing is deleted before the final confirmation.
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const PROGRESS = (key) => `librimmich.cleanup.${key}`;
+const VIDEOS_KEY = 'librimmich.cleanup.videos';
+
+const loadProgress = (key) => { try { return JSON.parse(localStorage.getItem(PROGRESS(key)) || '{}'); } catch { return {}; } };
+const saveProgress = (key, decisions) => {
+  try {
+    if (!decisions.size) { localStorage.removeItem(PROGRESS(key)); return; }
+    localStorage.setItem(PROGRESS(key), JSON.stringify(Object.fromEntries(decisions)));
+  } catch { /* storage unavailable: progress just won't be remembered */ }
+};
+const includeVideos = () => { try { return localStorage.getItem(VIDEOS_KEY) !== '0'; } catch { return true; } };
+
+// ======================= month picker =======================
+export async function cleanupHomeView(el) {
+  const vids = h('input', { type: 'checkbox', checked: includeVideos(), onchange: (e) => { try { localStorage.setItem(VIDEOS_KEY, e.target.checked ? '1' : '0'); } catch { /* ignore */ } } });
+  el.append(
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Clean Up'), h('p', {}, 'Pick a month, swipe through it, and tidy up — left to delete, right to keep'))),
+    h('div', { class: 'cu-note' }, h('span', { html: icon('info', 16) }),
+      h('span', {}, 'Nothing is deleted while you swipe. At the end you review everything you marked and confirm; deleted photos go to Immich’s trash unless you choose permanent deletion.')),
+    h('label', { class: 'check', style: { margin: '4px 2px 14px' } }, vids, h('span', {}, 'Include videos')));
+  const body = h('div', {}, h('div', { class: 'stream-status' }, 'Loading months…'));
+  el.append(body);
+
+  let months;
+  try { months = await timelineMonths(); } catch (e) { body.replaceChildren(h('p', { class: 'empty' }, `Couldn’t load your months: ${e.message}`)); return { title: 'Clean Up' }; }
+  if (!months.length) { body.replaceChildren(h('p', { class: 'empty' }, 'No photos found.')); return { title: 'Clean Up' }; }
+  const grid = h('div', { class: 'month-grid cu-months' });
+  let lastY = null;
+  for (const m of months) {
+    const y = m.key.slice(0, 4), mo = +m.key.slice(5);
+    if (y !== lastY) { grid.append(h('h2', { class: 'month-year' }, y)); lastY = y; }
+    const reviewed = Object.keys(loadProgress(m.key)).length;
+    grid.append(h('a', { class: 'cu-month', href: `#/cleanup/${m.key}` },
+      h('b', {}, MONTH_NAMES[mo]),
+      h('span', {}, plural(m.count, 'item')),
+      reviewed ? h('em', {}, `${reviewed} reviewed`) : null));
+  }
+  body.replaceChildren(grid);
+  return { title: 'Clean Up' };
+}
+
+// ======================= swipe session =======================
+async function loadMonthAssets(key, withVideos) {
+  const y = +key.slice(0, 4), mo = +key.slice(5);
+  const after = new Date(Date.UTC(y, mo, 1) - 14 * 36e5).toISOString();
+  const before = new Date(Date.UTC(y, mo + 1, 1) + 14 * 36e5).toISOString();
+  const items = [];
+  let page = 1;
+  for (;;) {
+    const r = await searchAssets({ takenAfter: after, takenBefore: before, ...(withVideos ? {} : { type: 'IMAGE' }) }, page, 1000);
+    items.push(...r.items);
+    if (!r.nextPage || items.length > 8000) break;
+    page = Number(r.nextPage);
+  }
+  return items.filter((a) => monthKey(assetDate(a)) === key).sort((a, b) => assetDate(a) - assetDate(b));
+}
+
+export async function cleanupMonthView(el, { key }) {
+  const mo = +key.slice(5), year = key.slice(0, 4);
+  const title = `${MONTH_NAMES[mo]} ${year}`;
+  const root = h('div', { class: 'cu' }, h('div', { class: 'stream-status' }, `Loading ${title}…`));
+  el.append(root);
+  let assets;
+  try { assets = await loadMonthAssets(key, includeVideos()); } catch (e) { root.replaceChildren(h('p', { class: 'empty' }, `Couldn’t load ${title}: ${e.message}`)); return { title: 'Clean Up', back: '#/cleanup' }; }
+  if (!assets.length) { root.replaceChildren(h('p', { class: 'empty' }, `Nothing to clean up in ${title}.`)); return { title: 'Clean Up', back: '#/cleanup' }; }
+
+  // ---------- state ----------
+  const ids = new Set(assets.map((a) => a.id));
+  const decisions = new Map(Object.entries(loadProgress(key)).filter(([id]) => ids.has(id))); // id -> 'keep' | 'del'
+  let idx = assets.findIndex((a) => !decisions.has(a.id));
+  const resumed = decisions.size > 0 && idx > 0;
+  if (idx < 0) idx = assets.length;                 // everything already reviewed: go straight to the review
+  const history = [];                                // ids in the order they were decided, for undo
+  let dead = false;
+
+  const delCount = () => [...decisions.values()].filter((v) => v === 'del').length;
+
+  // ---------- swipe screen ----------
+  const counter = h('span', { class: 'cu-counter' });
+  const bar = h('div', { class: 'cu-bar' }, h('i'));
+  const stage = h('div', { class: 'cu-stage' });
+  const delBtn = h('button', { class: 'cu-btn del', title: 'Delete (←)', html: icon('close', 28), onclick: () => decide('del') });
+  const keepBtn = h('button', { class: 'cu-btn keep', title: 'Keep (→)', html: icon('heart', 26), onclick: () => decide('keep') });
+  const undoBtn = h('button', { class: 'cu-mini', title: 'Undo (Z)', html: `${icon('back', 15)} Undo`, onclick: () => undo() });
+  const doneBtn = h('button', { class: 'cu-mini', title: 'Review what you marked', onclick: () => review() }, 'Finish & review');
+
+  function swipeScreen() {
+    root.replaceChildren(
+      h('div', { class: 'cu-top' },
+        h('div', {}, h('h2', {}, title), counter),
+        h('div', { class: 'cu-top-r' }, undoBtn, doneBtn)),
+      bar, stage,
+      h('div', { class: 'cu-controls' }, delBtn, keepBtn),
+      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   drag the photo or use the buttons'));
+    if (resumed && !swipeScreen.shown) toast(`Picked up where you left off (${decisions.size} already reviewed)`);
+    swipeScreen.shown = true;
+    drawStack();
+  }
+
+  function updateHud() {
+    const done = decisions.size;
+    counter.textContent = `${Math.min(idx + 1, assets.length)} of ${assets.length} · ${delCount()} marked to delete`;
+    bar.firstChild.style.width = `${(done / assets.length) * 100}%`;
+    undoBtn.disabled = !history.length;
+  }
+
+  function makeCard(a, depth) {
+    const media = isVideo(a)
+      ? h('div', { class: 'cu-vwrap' }, h('img', { src: thumbUrl(a.id, 'preview'), draggable: 'false', alt: '' }),
+        h('button', { class: 'cu-play', title: 'Play', html: icon('play', 30), onclick: (ev) => {
+          ev.stopPropagation();
+          const wrap = ev.currentTarget.parentNode;
+          releaseVideos(wrap);
+          ev.currentTarget.remove();
+          wrap.querySelector('img').replaceWith(h('video', { src: videoUrl(a.id), controls: true, autoplay: true, playsinline: true }));
+        } }))
+      : h('img', { src: thumbUrl(a.id, 'preview'), draggable: 'false', alt: '' });
+    const card = h('div', { class: `cu-card d${depth}` },
+      h('img', { class: 'cu-bg', src: thumbUrl(a.id, 'thumbnail'), alt: '', draggable: 'false' }),
+      h('div', { class: 'cu-media' }, media),
+      h('div', { class: 'cu-stamp del' }, 'DELETE'), h('div', { class: 'cu-stamp keep' }, 'KEEP'),
+      h('div', { class: 'cu-cap' }, h('b', {}, fmtDay(assetDate(a))), h('span', {}, [placeOf(a), a.originalFileName].filter(Boolean).join(' · '))));
+    return card;
+  }
+
+  function drawStack() {
+    releaseVideos(stage);
+    stage.replaceChildren();
+    if (idx >= assets.length) { review(); return; }
+    // back to front so the current photo sits on top
+    for (const d of [2, 1, 0]) { const a = assets[idx + d]; if (a) stage.append(makeCard(a, d)); }
+    for (const a of assets.slice(idx + 1, idx + 4)) if (!isVideo(a)) new Image().src = thumbUrl(a.id, 'preview');
+    attachDrag(stage.lastChild);
+    updateHud();
+  }
+
+  function attachDrag(card) {
+    let sx = 0, sy = 0, dx = 0, dragging = false;
+    const del = card.querySelector('.cu-stamp.del'), keep = card.querySelector('.cu-stamp.keep');
+    const apply = () => {
+      card.style.transform = `translate(${dx}px, ${dx * 0.12}px) rotate(${dx / 18}deg)`;
+      del.style.opacity = String(Math.min(1, Math.max(0, -dx / 110)));
+      keep.style.opacity = String(Math.min(1, Math.max(0, dx / 110)));
+    };
+    card.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, video')) return;
+      dragging = true; sx = e.clientX; sy = e.clientY; dx = 0;
+      try { card.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      card.style.transition = 'none';
+    });
+    card.addEventListener('pointermove', (e) => { if (dragging) { dx = e.clientX - sx; apply(); } });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      card.style.transition = 'transform .25s ease';
+      if (dx < -110) decide('del');
+      else if (dx > 110) decide('keep');
+      else { dx = 0; card.style.transform = ''; del.style.opacity = keep.style.opacity = '0'; }
+    };
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointercancel', end);
+  }
+
+  let busy = false;
+  function decide(kind) {
+    if (busy || dead || idx >= assets.length) return;
+    busy = true;
+    const a = assets[idx];
+    const card = stage.lastChild;
+    // fly the card off the screen, then move on
+    card.style.transition = 'transform .28s ease, opacity .28s ease';
+    card.style.transform = `translate(${kind === 'del' ? -900 : 900}px, 40px) rotate(${kind === 'del' ? -18 : 18}deg)`;
+    card.style.opacity = '0';
+    card.querySelector(kind === 'del' ? '.cu-stamp.del' : '.cu-stamp.keep').style.opacity = '1';
+    decisions.set(a.id, kind);
+    history.push(a.id);
+    saveProgress(key, decisions);
+    setTimeout(() => { idx++; busy = false; if (!dead) drawStack(); }, 240);
+  }
+
+  function undo() {
+    if (busy || !history.length) return;
+    const id = history.pop();
+    decisions.delete(id);
+    idx = assets.findIndex((a) => a.id === id);
+    saveProgress(key, decisions);
+    if (root.querySelector('.cu-review')) swipeScreen(); else drawStack();
+  }
+
+  // ---------- review + confirm ----------
+  function review() {
+    releaseVideos(stage);
+    const marked = assets.filter((a) => decisions.get(a.id) === 'del');
+    const keptN = [...decisions.values()].filter((v) => v === 'keep').length;
+    const left = assets.length - decisions.size;
+    const rescued = new Set();
+    const permanent = h('input', { type: 'checkbox' });
+    const delBtn2 = h('button', { class: 'btn danger', onclick: () => confirmDelete() });
+    const grid = h('div', { class: 'cu-grid' });
+    const refresh = () => {
+      const n = marked.length - rescued.size;
+      delBtn2.innerHTML = `${icon('close', 15)} Delete ${n} ${n === 1 ? 'item' : 'items'}`;
+      delBtn2.disabled = n === 0;
+    };
+    for (const a of marked) {
+      const t = h('div', { class: 'cu-thumb', title: 'Click to keep this one after all', onclick: () => {
+        if (rescued.has(a.id)) { rescued.delete(a.id); t.classList.remove('rescued'); } else { rescued.add(a.id); t.classList.add('rescued'); }
+        decisions.set(a.id, rescued.has(a.id) ? 'keep' : 'del'); // a rescued photo counts as kept, and that's remembered
+        saveProgress(key, decisions);
+        refresh();
+      } }, h('img', { src: thumbUrl(a.id), alt: '', loading: 'lazy', draggable: 'false' }),
+      isVideo(a) ? h('span', { class: 'cu-vbadge', html: icon('video', 12) }) : null,
+      a.isFavorite ? h('span', { class: 'cu-fav', title: 'This is a favorite', html: icon('heart', 13) }) : null,
+      h('span', { class: 'cu-x', html: icon('close', 14) }));
+      grid.append(t);
+    }
+    const favs = marked.filter((a) => a.isFavorite).length;
+    root.replaceChildren(h('div', { class: 'cu-review' },
+      h('div', { class: 'cu-top' },
+        h('div', {}, h('h2', {}, `Review · ${title}`),
+          h('div', { class: 'cu-counter' }, `${plural(marked.length, 'item')} marked to delete · ${keptN} kept${left ? ` · ${left} not reviewed yet` : ''}`)),
+        h('div', { class: 'cu-top-r' }, h('button', { class: 'cu-mini', html: `${icon('back', 15)} Back to swiping`, onclick: () => { if (idx >= assets.length) idx = assets.length - 1; swipeScreen(); } }))),
+      marked.length ? h('p', { class: 'cu-help' }, 'Click any photo to rescue it. Nothing has been deleted yet.') : h('p', { class: 'empty' }, left ? 'Nothing is marked for deletion so far.' : 'Nothing was marked for deletion — your month is already tidy.'),
+      favs ? h('p', { class: 'cu-warn' }, `Heads up: ${favs} of these ${favs === 1 ? 'is a favorite' : 'are favorites'} (marked with a heart).`) : null,
+      grid,
+      marked.length ? h('div', { class: 'cu-actions' },
+        h('label', { class: 'check' }, permanent, h('span', {}, 'Delete permanently (skip Immich’s trash — can’t be undone)')),
+        delBtn2) : null,
+      h('div', { class: 'cu-actions' }, h('a', { class: 'btn', href: '#/cleanup' }, 'Done for now'))));
+    refresh();
+
+    function confirmDelete() {
+      const ids2 = marked.filter((a) => !rescued.has(a.id)).map((a) => a.id);
+      if (!ids2.length) return;
+      const force = permanent.checked;
+      const ok = h('button', { class: 'btn danger' }, `${force ? 'Permanently delete' : 'Move to trash'} · ${ids2.length}`);
+      const cancel = h('button', { class: 'btn', onclick: () => modal.remove() }, 'Cancel');
+      const msg = h('p', { class: 'lead' }, force
+        ? `${plural(ids2.length, 'item')} will be permanently deleted from your Immich server. This can’t be undone.`
+        : `${plural(ids2.length, 'item')} will be moved to Immich’s trash. You can restore them from Trash in Immich until it’s emptied.`);
+      const modal = h('div', { class: 'modal' }, h('div', { class: 'modal-card' },
+        h('h2', {}, `Delete ${plural(ids2.length, 'item')}?`), msg, h('div', { class: 'modal-actions' }, cancel, ok)));
+      ok.onclick = async () => {
+        ok.disabled = cancel.disabled = true;
+        let done = 0;
+        try {
+          for (let i = 0; i < ids2.length; i += 100) {
+            const chunk = ids2.slice(i, i + 100);
+            ok.textContent = `Deleting… ${done}/${ids2.length}`;
+            await api('/assets', { method: 'DELETE', body: { ids: chunk, force } });
+            done += chunk.length;
+            chunk.forEach((id) => decisions.delete(id));
+            saveProgress(key, decisions);
+          }
+          modal.remove();
+          finished(done, force);
+        } catch (e) {
+          ok.disabled = cancel.disabled = false;
+          ok.textContent = 'Try again';
+          msg.textContent = /403|permission/i.test(e.message)
+            ? `Immich refused: your API key can’t delete assets. Create a key with the “asset.delete” permission (or all permissions) in Immich and paste it in Settings. (${e.message})`
+            : `Couldn’t delete everything (${done} of ${ids2.length} done): ${e.message}`;
+        }
+      };
+      document.getElementById('overlay-root').append(modal);
+    }
+  }
+
+  function finished(n, force) {
+    dead = true;
+    root.replaceChildren(h('div', { class: 'cu-done' },
+      h('div', { class: 'cu-check', html: icon('heart', 34) }),
+      h('h2', {}, `${plural(n, 'item')} ${force ? 'deleted' : 'moved to the trash'}`),
+      h('p', {}, force ? 'They’re gone from your server.' : 'You can restore them from Trash in Immich if you change your mind.'),
+      h('a', { class: 'btn primary', href: '#/cleanup', onclick: () => setTimeout(() => location.reload(), 0) }, 'Back to months')));
+  }
+
+  // ---------- keyboard ----------
+  const onKey = (e) => {
+    if (dead || !root.isConnected) return;
+    if (e.target.matches?.('input, textarea, select')) return;
+    if (!root.querySelector('.cu-stage')) return;
+    if (e.key === 'ArrowLeft') decide('del');
+    else if (e.key === 'ArrowRight') decide('keep');
+    else if (e.key.toLowerCase() === 'z' || e.key === 'Backspace') undo();
+  };
+  document.addEventListener('keydown', onKey);
+
+  if (idx >= assets.length) review(); else swipeScreen();
+  return { title: 'Clean Up', back: '#/cleanup', destroy: () => { dead = true; document.removeEventListener('keydown', onKey); releaseVideos(root); } };
+}

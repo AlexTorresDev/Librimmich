@@ -157,8 +157,10 @@ const apiRelease = () => { const n = apiWait.shift(); if (n) n(); else apiActive
 
 async function netJson(p, opts, key) {
   const method = opts.method || 'GET';
+  const readOnly = method === 'GET' || p.startsWith('/search/');
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Only reads are retried automatically; a delete must never be sent twice by accident.
+  for (let attempt = 0; attempt < (readOnly ? 2 : 1); attempt++) {
     await apiAcquire();
     try {
       const res = await net.fetch(base() + '/api' + p, {
@@ -178,7 +180,8 @@ async function netJson(p, opts, key) {
       const text = await res.text();
       failures = 0;
       setOffline(false);
-      if (method === 'GET' || p.startsWith('/search/')) cacheWrite('api', key, text, { t: Date.now() });
+      if (readOnly) cacheWrite('api', key, text, { t: Date.now() });
+      else bustAt = Date.now(); // something changed on the server: every saved list is now out of date
       return text ? JSON.parse(text) : null;
     } catch (e) {
       lastErr = e;
