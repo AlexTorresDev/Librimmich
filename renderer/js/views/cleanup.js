@@ -1,4 +1,4 @@
-import { h, icon, toast, plural, assetDate, monthKey, fmtDay, placeOf, releaseVideos, fmtBytes } from '../util.js';
+import { h, icon, toast, plural, assetDate, monthKey, fmtDay, dayLabel, placeOf, releaseVideos, fmtBytes } from '../util.js';
 import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo, assetDetail } from '../api.js';
 
 // Clean Up: swipe through one month of photos (left = delete, right = keep), review what you marked,
@@ -152,7 +152,43 @@ export async function cleanupMonthView(el, { key }) {
 
   // ---------- swipe screen ----------
   const counter = h('span', { class: 'cu-counter' });
-  const bar = h('div', { class: 'cu-bar' }, h('i'));
+  // Day timeline (replaces the plain progress bar): one segment per day that has photos, as wide as its share of the month.
+  // Green = kept, red = marked to delete, empty = not reviewed yet. Click a day to jump to it; [ and ] step between days.
+  const days = [];
+  assets.forEach((a, i) => {
+    const d = assetDate(a);
+    const k = `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+    const last = days[days.length - 1];
+    if (last && last.k === k) last.end = i + 1;
+    else days.push({ k, start: i, end: i + 1, d });
+  });
+  const dayEls = days.map((day) => {
+    const seg = h('button', { class: 'cu-day', style: { flex: `${day.end - day.start} 1 0` }, onclick: () => jumpTo(day.start) },
+      h('div', { class: 'cu-day-bar' }, h('i', { class: 'k' }), h('i', { class: 'd' }), h('i', { class: 'p' }), h('i', { class: 'm' })),
+      h('span', { class: 'cu-day-n' }, String(day.d.getUTCDate())));
+    return seg;
+  });
+  const bar = h('div', { class: 'cu-tl' }, ...dayEls);
+  function updateTimeline() {
+    days.forEach((day, n) => {
+      const total = day.end - day.start;
+      let keep = 0, del = 0;
+      for (let i = day.start; i < day.end; i++) { const v = decisions.get(assets[i].id); if (v === 'keep') keep++; else if (v === 'del') del++; }
+      const el = dayEls[n];
+      const bars = el.firstChild.children;
+      bars[0].style.flex = String(keep); bars[1].style.flex = String(del); bars[2].style.flex = String(total - keep - del);
+      const here = idx >= day.start && idx < day.end;
+      el.classList.toggle('cur', here);
+      if (here) bars[3].style.left = `${((idx - day.start + 0.5) / total) * 100}%`;
+      el.title = `${dayLabel(day.d)} · ${plural(total, 'item')}${keep ? ` · ${keep} kept` : ''}${del ? ` · ${del} marked to delete` : ''}`;
+    });
+  }
+  function jumpTo(i) {
+    if (busy || dead || i < 0 || i >= assets.length) return;
+    idx = i;
+    drawStack();
+  }
+  const dayIndexOf = (i) => days.findIndex((day) => i >= day.start && i < day.end);
   const stage = h('div', { class: 'cu-stage' });
   const delBtn = h('button', { class: 'cu-btn del', title: 'Delete (←)', html: icon('close', 28), onclick: () => decide('del') });
   const keepBtn = h('button', { class: 'cu-btn keep', title: 'Keep (→)', html: icon('heart', 26), onclick: () => decide('keep') });
@@ -167,16 +203,15 @@ export async function cleanupMonthView(el, { key }) {
         h('div', { class: 'cu-top-r' }, bigBtn, undoBtn, doneBtn)),
       bar, stage,
       h('div', { class: 'cu-controls' }, delBtn, keepBtn),
-      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   scroll or double-click to zoom   ·   F full screen'));
+      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   [ ] previous / next day   ·   scroll or double-click to zoom   ·   F full screen'));
     if (resumed && !swipeScreen.shown) toast(`Picked up where you left off (${decisions.size} already reviewed)`);
     swipeScreen.shown = true;
     drawStack();
   }
 
   function updateHud() {
-    const done = decisions.size;
     counter.textContent = `${Math.min(idx + 1, assets.length)} of ${assets.length} · ${delCount()} marked to delete`;
-    bar.firstChild.style.width = `${(done / assets.length) * 100}%`;
+    updateTimeline();
     undoBtn.disabled = !history.length;
   }
 
@@ -412,6 +447,8 @@ export async function cleanupMonthView(el, { key }) {
     else if (e.key === 'ArrowRight') decide('keep');
     else if (e.key.toLowerCase() === 'z' || e.key === 'Backspace') undo();
     else if (e.key === ' ') { const v = stage.querySelector('.cu-card.d0 video'); if (v?.togglePlay) { e.preventDefault(); v.togglePlay(); } }
+    else if (e.key === ']') { const n = dayIndexOf(Math.min(idx, assets.length - 1)); if (n >= 0 && n < days.length - 1) jumpTo(days[n + 1].start); }
+    else if (e.key === '[') { const n = dayIndexOf(Math.min(idx, assets.length - 1)); if (n >= 0) jumpTo(idx > days[n].start ? days[n].start : (n > 0 ? days[n - 1].start : 0)); }
     else if (e.key.toLowerCase() === 'f') setBig(!big);
     else if (e.key === 'Escape' && (z.s > 1.01 || big)) { if (z.s > 1.01) { z.s = 1; clampPan(); applyZoom(true); } else setBig(false); }
     else if (e.key === '+' || e.key === '=') { const r = zoomCard?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s * 1.4, true); }
