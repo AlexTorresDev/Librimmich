@@ -1,5 +1,5 @@
 import { h, icon, toast, plural, assetDate, monthKey, fmtDay, placeOf, releaseVideos } from '../util.js';
-import { api, searchAssets, thumbUrl, videoUrl, timelineMonths, isVideo } from '../api.js';
+import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo } from '../api.js';
 
 // Clean Up: swipe through one month of photos (left = delete, right = keep), review what you marked,
 // confirm, and only then does anything leave the server. Nothing is deleted before the final confirmation.
@@ -82,6 +82,53 @@ export async function cleanupMonthView(el, { key }) {
 
   const delCount = () => [...decisions.values()].filter((v) => v === 'del').length;
 
+  // ---------- big (immersive) mode ----------
+  // Covers the whole window (sidebar included) and turns on the window's full screen, so the photo can be as large as possible.
+  let big = false, fsByUs = false;
+  function setBig(on) {
+    if (on === big) return;
+    big = on;
+    root.classList.toggle('big', on);
+    bigBtn.innerHTML = on ? `${icon('close', 15)} Exit full screen` : `${icon('expand', 15)} Full screen`;
+    const fsNow = document.body.classList.contains('is-fs');
+    if (on && !fsNow) { window.bridge.setFullscreen(true); fsByUs = true; }
+    else if (!on && fsByUs) { window.bridge.setFullscreen(false); fsByUs = false; }
+  }
+
+  // ---------- zoom (scroll wheel / double-click on the photo; drag pans while zoomed) ----------
+  const z = { s: 1, x: 0, y: 0 };
+  let zoomImg = null, zoomCard = null, origTried = false;
+  const zoomBadge = h('div', { class: 'cu-zoom' });
+  function applyZoom(animate) {
+    if (!zoomImg) return;
+    zoomImg.style.transition = animate ? 'transform .2s ease' : 'none';
+    zoomImg.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`;
+    zoomBadge.textContent = z.s > 1.01 ? `${Math.round(z.s * 100)}% · double-click to reset` : '';
+    zoomBadge.style.opacity = z.s > 1.01 ? '1' : '0';
+    if (z.s > 1.6 && !origTried) { // swap in the full-resolution original when zoomed in (browsers can't show HEIC etc. - those keep the preview)
+      origTried = true;
+      const a = assets[idx];
+      if (a && !isVideo(a) && zoomImg) { const o = new Image(); o.onload = () => { if (assets[idx] === a && zoomImg) zoomImg.src = o.src; }; o.src = originalUrl(a.id); }
+    }
+  }
+  function clampPan() {
+    if (!zoomCard) return;
+    const r = zoomCard.getBoundingClientRect();
+    const mx = (r.width * z.s - r.width) / 2 + 40, my = (r.height * z.s - r.height) / 2 + 40;
+    z.x = Math.min(mx, Math.max(-mx, z.x)); z.y = Math.min(my, Math.max(-my, z.y));
+    if (z.s <= 1.01) { z.s = 1; z.x = 0; z.y = 0; }
+  }
+  function zoomAt(clientX, clientY, next, animate) {
+    if (!zoomCard || !zoomImg) return;
+    const r = zoomCard.getBoundingClientRect();
+    const px = clientX - (r.left + r.width / 2), py = clientY - (r.top + r.height / 2);
+    next = Math.min(6, Math.max(1, next));
+    const k = next / z.s;
+    z.x = px - (px - z.x) * k; z.y = py - (py - z.y) * k; z.s = next;
+    clampPan(); applyZoom(animate);
+  }
+  const resetZoom = () => { z.s = 1; z.x = 0; z.y = 0; origTried = false; applyZoom(false); };
+
   // ---------- swipe screen ----------
   const counter = h('span', { class: 'cu-counter' });
   const bar = h('div', { class: 'cu-bar' }, h('i'));
@@ -90,15 +137,16 @@ export async function cleanupMonthView(el, { key }) {
   const keepBtn = h('button', { class: 'cu-btn keep', title: 'Keep (→)', html: icon('heart', 26), onclick: () => decide('keep') });
   const undoBtn = h('button', { class: 'cu-mini', title: 'Undo (Z)', html: `${icon('back', 15)} Undo`, onclick: () => undo() });
   const doneBtn = h('button', { class: 'cu-mini', title: 'Review what you marked', onclick: () => review() }, 'Finish & review');
+  const bigBtn = h('button', { class: 'cu-mini', title: 'Bigger photo (F)', html: `${icon('expand', 15)} Full screen`, onclick: () => setBig(!big) });
 
   function swipeScreen() {
     root.replaceChildren(
       h('div', { class: 'cu-top' },
         h('div', {}, h('h2', {}, title), counter),
-        h('div', { class: 'cu-top-r' }, undoBtn, doneBtn)),
+        h('div', { class: 'cu-top-r' }, bigBtn, undoBtn, doneBtn)),
       bar, stage,
       h('div', { class: 'cu-controls' }, delBtn, keepBtn),
-      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   drag the photo or use the buttons'));
+      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   scroll or double-click to zoom   ·   F full screen'));
     if (resumed && !swipeScreen.shown) toast(`Picked up where you left off (${decisions.size} already reviewed)`);
     swipeScreen.shown = true;
     drawStack();
@@ -137,12 +185,22 @@ export async function cleanupMonthView(el, { key }) {
     // back to front so the current photo sits on top
     for (const d of [2, 1, 0]) { const a = assets[idx + d]; if (a) stage.append(makeCard(a, d)); }
     for (const a of assets.slice(idx + 1, idx + 4)) if (!isVideo(a)) new Image().src = thumbUrl(a.id, 'preview');
-    attachDrag(stage.lastChild);
+    const top = stage.lastChild;
+    zoomCard = top;
+    zoomImg = isVideo(assets[idx]) ? null : top.querySelector('.cu-media img');
+    z.s = 1; z.x = 0; z.y = 0; origTried = false;
+    if (zoomImg) {
+      top.append(zoomBadge);
+      applyZoom(false);
+      top.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, z.s * Math.exp(-e.deltaY * 0.0022), false); }, { passive: false });
+      top.addEventListener('dblclick', (e) => { if (e.target.closest('button, video')) return; if (z.s > 1.01) { z.s = 1; clampPan(); applyZoom(true); } else zoomAt(e.clientX, e.clientY, 2.6, true); });
+    }
+    attachDrag(top);
     updateHud();
   }
 
   function attachDrag(card) {
-    let sx = 0, sy = 0, dx = 0, dragging = false;
+    let sx = 0, sy = 0, dx = 0, dragging = false, panning = false, px0 = 0, py0 = 0;
     const del = card.querySelector('.cu-stamp.del'), keep = card.querySelector('.cu-stamp.keep');
     const apply = () => {
       card.style.transform = `translate(${dx}px, ${dx * 0.12}px) rotate(${dx / 18}deg)`;
@@ -152,13 +210,20 @@ export async function cleanupMonthView(el, { key }) {
     card.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button, video')) return;
       dragging = true; sx = e.clientX; sy = e.clientY; dx = 0;
+      panning = z.s > 1.01;               // zoomed in: dragging moves the photo instead of swiping it away
+      px0 = z.x; py0 = z.y;
       try { card.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
       card.style.transition = 'none';
     });
-    card.addEventListener('pointermove', (e) => { if (dragging) { dx = e.clientX - sx; apply(); } });
+    card.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      if (panning) { z.x = px0 + (e.clientX - sx); z.y = py0 + (e.clientY - sy); clampPan(); applyZoom(false); return; }
+      dx = e.clientX - sx; apply();
+    });
     const end = () => {
       if (!dragging) return;
       dragging = false;
+      if (panning) return;
       card.style.transition = 'transform .25s ease';
       if (dx < -110) decide('del');
       else if (dx > 110) decide('keep');
@@ -196,6 +261,7 @@ export async function cleanupMonthView(el, { key }) {
 
   // ---------- review + confirm ----------
   function review() {
+    setBig(false);
     releaseVideos(stage);
     const marked = assets.filter((a) => decisions.get(a.id) === 'del');
     const keptN = [...decisions.values()].filter((v) => v === 'keep').length;
@@ -275,6 +341,7 @@ export async function cleanupMonthView(el, { key }) {
 
   function finished(n, force) {
     dead = true;
+    setBig(false);
     root.replaceChildren(h('div', { class: 'cu-done' },
       h('div', { class: 'cu-check', html: icon('heart', 34) }),
       h('h2', {}, `${plural(n, 'item')} ${force ? 'deleted' : 'moved to the trash'}`),
@@ -290,9 +357,14 @@ export async function cleanupMonthView(el, { key }) {
     if (e.key === 'ArrowLeft') decide('del');
     else if (e.key === 'ArrowRight') decide('keep');
     else if (e.key.toLowerCase() === 'z' || e.key === 'Backspace') undo();
+    else if (e.key.toLowerCase() === 'f') setBig(!big);
+    else if (e.key === 'Escape' && (z.s > 1.01 || big)) { if (z.s > 1.01) { z.s = 1; clampPan(); applyZoom(true); } else setBig(false); }
+    else if (e.key === '+' || e.key === '=') { const r = zoomCard?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s * 1.4, true); }
+    else if (e.key === '-') { const r = zoomCard?.getBoundingClientRect(); if (r) zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s / 1.4, true); }
+    else if (e.key === '0') { z.s = 1; clampPan(); applyZoom(true); }
   };
   document.addEventListener('keydown', onKey);
 
   if (idx >= assets.length) review(); else swipeScreen();
-  return { title: 'Clean Up', back: '#/cleanup', destroy: () => { dead = true; document.removeEventListener('keydown', onKey); releaseVideos(root); } };
+  return { title: 'Clean Up', back: '#/cleanup', destroy: () => { dead = true; setBig(false); document.removeEventListener('keydown', onKey); releaseVideos(root); } };
 }
