@@ -2,20 +2,39 @@
 
 A Windows desktop viewer for your [Immich](https://immich.app) library, styled after Photos on macOS.
 
+## Run it on another PC (no Node, no build)
+```
+git clone https://github.com/enthu2005/Librimmich.git
+```
+then run `installers\Librimmich-Setup.exe` (installs, adds a Start menu shortcut) or `installers\Librimmich-portable.exe` (no install). Running a newer installer upgrades in place and keeps your settings.
+
+On first launch enter your server URL and an API key (Immich → Account Settings → API Keys). Use a key with **all permissions**; *Settings → Check API key permissions* shows what a key can reach. The key is stored encrypted on that PC only.
+
+## Shipping a change from the main PC
+```
+npm run ship -- "what changed" --bump
+```
+Rebuilds, copies the exes into `installers/` (fixed filenames), commits and pushes (`--bump` raises the patch version, shown in Settings). On the other PC: `git pull`, then run `installers\Librimmich-Setup.exe` again.
+
+Each shipped build adds ~170 MB to the repo history; if that becomes a problem, move `installers/` to Git LFS or GitHub Releases.
+
+## Develop
 ```
 npm install
-npm start          # run it
-npm run dist       # build a Windows installer (electron-builder)
+npm start          # run from source (F12 opens DevTools)
+npm run dist       # build into release/
+npm run icon       # regenerate build/icon.ico + icon.png
 ```
 
-On first launch enter your server URL and an API key (Immich → Account Settings → API Keys). The key is encrypted with Windows DPAPI via Electron `safeStorage`.
+## Features
+- **Library** with Years / Months / Days / All Photos levels and a timeline scrubber; Favorites, Videos, Screenshots, Recently Added
+- **Search** – text + people + place + date range + camera + photo/video + favorites, with saved searches
+- **Memories** – Immich "on this day" plus generated trips; **Export video** (1080p MP4 with music)
+- **Albums**, **People**, **Places** – each opens with a **Shuffle Slideshow** hero
+- **Places map** – Immich's own vector map, photo clusters, heat map, year filter, drag-to-select-an-area
+- **Viewer** – zoom/pan, clickable faces, location map, **download original**
+- **Slideshow** – transitions, captions, include/skip videos, generated ambient music or your own folder
+- **Offline cache** – thumbnails and recent lists are saved on disk; an "Offline" badge shows if the server is unreachable
 
-## What's inside
-- **Library / Favorites** – month-grouped, justified, infinite-scrolling grid
-- **Memories** – Immich "on this day" memories plus trips synthesised from where/when you shot; mosaic tiles with a where-and-what summary
-- **Albums**, **People**, **Places** (clustered photo-thumbnail map) – each detail page opens with a **Shuffle Slideshow** hero
-- **Slideshow** – shuffled, Ken Burns, crossfades, videos play through; Space / ← → / M / Esc; double-click for fullscreen
-- **Music** – a generated ambient soundtrack by default, or point Settings at a music folder to shuffle your own tracks
-- **Smart search** via the search box (needs Immich's machine-learning search enabled)
-
-Images/video are streamed through an `immich://` protocol in the main process so the API key never reaches page code.
+## Code signing
+Builds are unsigned, so Windows SmartScreen shows "Windows protected your PC" (More info → Run anyway). Signing needs a purchased certificate; set `CSC_LINK` and `CSC_KEY_PASSWORD` before building and electron-builder signs automatically.

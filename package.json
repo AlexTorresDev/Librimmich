@@ -6,7 +6,8 @@
   "scripts": {
     "start": "electron .",
     "icon": "node build/make-icon.js",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "ship": "node scripts/ship.js"
   },
   "build": {
     "appId": "app.librimmich",
