@@ -34,10 +34,37 @@ export function parsePrompt(text, ctx) {
     return true;
   };
 
+  const matched = new Set();
   for (const p of ctx.people) {
     const full = p.name.toLowerCase();
     const first = full.split(/\s+/)[0];
-    if (take(full) || (first.length >= 3 && (take(first) || take(`${first}s`)))) { out.people.push(p.id); out.chips.push(p.name); }
+    if (take(full) || (first.length >= 3 && (take(first) || take(`${first}s`)))) { matched.add(p.id); out.people.push(p.id); out.chips.push(p.name); }
+  }
+  // Forgiving pass: a typed word that is the start of a name ("sureji" -> Surejini) or a near-miss typo of one.
+  const lev = (a, b) => {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  };
+  const nameToks = ctx.people.map((p) => ({ p, toks: p.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3) }));
+  for (const w of rest.split(/[^a-z0-9]+/).filter((x) => x.length >= 3 && !STOP.has(x))) {
+    let best = [], bs = 0;
+    for (const { p, toks } of nameToks) {
+      if (matched.has(p.id)) continue;
+      for (const n of toks) {
+        let sc = 0;
+        if (w === n) sc = 3;
+        else if (w.length >= 4 && n.startsWith(w)) sc = 2;
+        else if (n.length >= 4 && w.startsWith(n)) sc = 2;
+        else if (Math.min(w.length, n.length) >= 5 && lev(w, n) <= (Math.max(w.length, n.length) >= 8 ? 2 : 1)) sc = 1;
+        if (sc > bs) { bs = sc; best = [p]; } else if (sc === bs && sc > 0 && !best.includes(p)) best.push(p);
+      }
+    }
+    if (bs > 0) {
+      for (const p of best) { matched.add(p.id); out.people.push(p.id); out.chips.push(p.name); }
+      rest = rest.replace(new RegExp(`(^|[^a-z0-9])${esc(w)}(?=$|[^a-z0-9])`, 'i'), '$1 ');
+    }
   }
   for (const c of [...ctx.cities].sort((a, b) => b.length - a.length)) {
     if (c.length >= 3 && take(c.toLowerCase())) { out.city = c; out.chips.push(c); break; }
@@ -183,6 +210,13 @@ export async function createView(el) {
         delete q.query; // text search unavailable on this server — fall back to the other filters
         assets = await fetchMany(q, 2500, { people: true });
         note = ' (text matching isn’t available on your server, so I used the other filters)';
+      }
+      if (!assets.length && f.people.length > 1 && !q.query) {
+        // Photos where everyone appears together are the best match; if there are none, fall back to each person's photos.
+        const seen = new Map();
+        for (const id of f.people) for (const a of await fetchMany({ ...q, personIds: [id] }, 1200, { people: true })) seen.set(a.id, a);
+        assets = [...seen.values()];
+        if (assets.length) note = ' — there are no photos with all of them together, so I used each person’s photos';
       }
       if (!assets.length) { status.textContent = 'No photos matched. Try fewer details, or a wider date range.'; return; }
       const picked = evenPick(assets, LENGTHS[length]);

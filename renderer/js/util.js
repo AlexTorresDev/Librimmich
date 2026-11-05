@@ -101,8 +101,10 @@ export const placeOf = (a) => {
 // Immich sends "0:00:05.000000", "00:01:05", a number of seconds, or (rarely) ISO-8601 "PT1M5S".
 export const parseDuration = (s) => {
   if (s == null || s === '') return 0;
-  if (typeof s === 'number') return Number.isFinite(s) ? s : 0;
+  // A bare integer (number, or digits only) is milliseconds – your Immich sends e.g. 9343 for a 9.3 second clip.
+  if (typeof s === 'number') return Number.isFinite(s) ? s / 1000 : 0;
   const str = String(s).trim();
+  if (/^\d+$/.test(str)) return Number(str) / 1000;
   const iso = str.match(/^PT?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
   if (iso && /[HMS]/i.test(str)) return (+iso[1] || 0) * 3600 + (+iso[2] || 0) * 60 + (+iso[3] || 0);
   const p = str.split(':').map(Number);

@@ -398,3 +398,6 @@ button, input, select { font: inherit; color: inherit; }
 .v-videoerr { position: absolute; inset: 0; margin: auto; width: min(480px, 86%); height: fit-content; padding: 26px; border-radius: 20px; background: rgba(40,40,46,.92); border: 1px solid rgba(255,255,255,.12); text-align: center; color: #fff; }
 .v-videoerr h3 { margin: 0 0 8px; font-size: 18px; } .v-videoerr p { margin: 0 0 8px; color: #c8c8cf; } .v-videoerr small { display: block; color: #8e8e98; margin-bottom: 14px; user-select: text; }
 .v-videoerr .row-btns { justify-content: center; }
+
+/* paused slideshow: stop the slow zoom too */
+.slideshow.paused .ss-fg.kb { animation-play-state: paused; }

@@ -179,6 +179,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
 
   function togglePause() {
     paused = !paused;
+    el.classList.toggle('paused', paused); // CSS freezes the Ken Burns zoom
     playBtn.innerHTML = icon(paused ? 'play' : 'pause', 22);
     el.querySelectorAll('video').forEach((v) => (paused ? v.pause() : v.play()));
     if (paused) clearTimeout(timer); else timer = setTimeout(() => advance(1), 1500);

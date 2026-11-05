@@ -136,12 +136,12 @@ export async function foldersView(el, { key = '' } = {}) {
   const photos = direct.length ? h('div', { class: 'fold-photos' }, h('h2', { class: 'section-h' }, 'Photos in this folder')) : null;
   if (photos) { view = staticTimeline(direct, { order: 'desc' }); photos.append(view.el); }
 
-  wrap.replaceChildren(
+  wrap.replaceChildren(...[
     crumbs,
     hero || pageHeader(cur.length ? cur[cur.length - 1] : 'Folders', `${plural(paths.length, 'folder')} in your library`),
     grid ? h('div', {}, cur.length ? h('h2', { class: 'section-h' }, 'Folders') : null, grid) : null,
     photos,
-    !children.length && !direct.length ? h('p', { class: 'empty' }, 'This folder is empty.') : null);
+    !children.length && !direct.length ? h('p', { class: 'empty' }, 'This folder is empty.') : null].filter(Boolean));
 
   const parent = cur.length > 1 ? keyHref(cur.slice(0, -1).join('/')) : '#/folders';
   return { title: cur.length ? cur[cur.length - 1] : 'Folders', back: cur.length ? parent : undefined, destroy: () => { view?.destroy(); observers.forEach((o) => o.disconnect()); } };
