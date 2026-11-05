@@ -7,19 +7,39 @@ export const originalUrl = (id) => `immich://asset/${id}/original`;
 export const videoUrl = (id) => `immich://asset/${id}/video`;
 export const personUrl = (id) => `immich://person/${id}`;
 
+// A Live Photo is a still plus a short hidden "motion" video. Immich marks the video as not visible, and the
+// official apps ask only for visible assets – so must we, or every Live Photo shows up twice. Servers differ in
+// what they call that filter (isVisible / visibility), so work out which one this server accepts and remember it.
+const VISIBLE_VARIANTS = [{ isVisible: true, visibility: 'timeline' }, { isVisible: true }, { visibility: 'timeline' }, {}];
+let visibleVariant = null;
+const liveVideoIds = new Set(); // motion clips we've seen referenced by a still; dropped from any later results too
+
+function dropLiveClips(items) {
+  for (const x of items) if (x.livePhotoVideoId) liveVideoIds.add(x.livePhotoVideoId);
+  return items.filter((x) => !liveVideoIds.has(x.id));
+}
+export const isLivePhoto = (x) => x.type !== 'VIDEO' && !!x.livePhotoVideoId;
+
 export async function searchAssets(filter, page = 1, size = 200, { people = false } = {}) {
   const { query, ...rest } = filter;
   if (query) {
     // Text query -> Immich's smart (CLIP) search, which accepts the same filters.
+    const base = { query, ...rest, ...(visibleVariant || {}), page, size };
     let r;
-    try { r = await api('/search/smart', { method: 'POST', body: { query, ...rest, page, size, withExif: true } }); }
-    catch { r = await api('/search/smart', { method: 'POST', body: { query, ...rest, page, size } }); }
+    try { r = await api('/search/smart', { method: 'POST', body: { ...base, withExif: true } }); }
+    catch { r = await api('/search/smart', { method: 'POST', body: base }); }
+    r.assets.items = dropLiveClips(r.assets.items);
     return r.assets;
   }
-  const r = await api('/search/metadata', {
-    method: 'POST',
-    body: { ...rest, page, size, withExif: true, ...(people ? { withPeople: true } : {}), order: 'desc' },
-  });
+  const bodyFor = (extra) => ({ ...rest, ...extra, page, size, withExif: true, ...(people ? { withPeople: true } : {}), order: 'desc' });
+  const variants = visibleVariant ? [visibleVariant] : VISIBLE_VARIANTS;
+  let r, lastErr;
+  for (const extra of variants) {
+    try { r = await api('/search/metadata', { method: 'POST', body: bodyFor(extra) }); visibleVariant = extra; break; }
+    catch (e) { lastErr = e; if (!/^400/.test(e.message)) throw e; } // 400 = this server doesn't know that filter; try the next spelling
+  }
+  if (!r) throw lastErr;
+  r.assets.items = dropLiveClips(r.assets.items);
   return r.assets;
 }
 

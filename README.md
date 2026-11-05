@@ -34,6 +34,8 @@ npm run icon       # regenerate build/icon.ico + icon.png
 - **Places map** – Immich's own vector map, photo clusters, heat map, year filter, drag-to-select-an-area
 - **Viewer** – zoom/pan, clickable faces, location map, **download original**
 - **Slideshow** – transitions, captions, include/skip videos, generated ambient music or your own folder
+- **Live Photos** – the hidden motion clips never show up as separate videos; open a Live Photo and use the LIVE button (or `L`) to play or hide the motion
+- **Fast starts** – recent lists are shown from saved copies instantly and refreshed in the background (about 5 min); press **F5 / Ctrl+R** to force fresh data
 - **Offline cache** – thumbnails and recent lists are saved on disk; an "Offline" badge shows if the server is unreachable
 
 ## Code signing

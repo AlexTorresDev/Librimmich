@@ -401,3 +401,9 @@ button, input, select { font: inherit; color: inherit; }
 
 /* paused slideshow: stop the slow zoom too */
 .slideshow.paused .ss-fg.kb { animation-play-state: paused; }
+
+/* Live Photos */
+.v-live { display: inline-flex; align-items: center; gap: 6px; align-self: center; margin-right: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.1); color: #d0d0d6; font-size: 11px; font-weight: 800; letter-spacing: .8px; cursor: pointer; }
+.v-live.on { background: #ffd60a; border-color: #ffd60a; color: #1c1c1e; } .v-live:hover { filter: brightness(1.12); }
+.v-livevid { opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 2; background: transparent; } .v-livevid.ready { opacity: 1; }
+.livebadge { position: absolute; left: 7px; top: 7px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }

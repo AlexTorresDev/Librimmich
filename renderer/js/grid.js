@@ -1,5 +1,5 @@
 import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration } from './util.js';
-import { thumbUrl, videoUrl, searchAssets, isVideo, assetDetail } from './api.js';
+import { thumbUrl, videoUrl, searchAssets, isVideo, isLivePhoto, assetDetail } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 
@@ -22,6 +22,7 @@ export function tile(a, onOpen) {
   el.append(h('img', { src: thumbUrl(a.id), loading: 'lazy', decoding: 'async', alt: '', draggable: 'false' }));
   if (isVideo(a)) el.append(videoBadge(a));
   if (a.isFavorite) el.append(h('span', { class: 'fav', html: icon('heart', 14) }));
+  if (isLivePhoto(a)) el.append(h('span', { class: 'livebadge', title: 'Live Photo', html: icon('live', 14) }));
   return el;
 }
 

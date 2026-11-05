@@ -1,5 +1,5 @@
 import { h, icon, fmtDateTime, placeOf, toast } from './util.js';
-import { thumbUrl, originalUrl, videoUrl, personUrl, assetDetail, isVideo } from './api.js';
+import { thumbUrl, originalUrl, videoUrl, personUrl, assetDetail, isVideo, isLivePhoto } from './api.js';
 import { startSlideshow } from './slideshow.js';
 import { addBaseLayer, pinIcon } from './maputil.js';
 
@@ -7,6 +7,8 @@ let current = null;
 let onProgress = null;
 window.bridge.onDownloadProgress((p) => onProgress?.(p));
 const INFO_KEY = 'librimmich.viewerInfo';
+const LIVE_KEY = 'librimmich.live';
+const livePref = () => { try { return localStorage.getItem(LIVE_KEY) !== '0'; } catch { return true; } };
 const infoPref = () => { try { return localStorage.getItem(INFO_KEY) !== '0'; } catch { return true; } };
 
 export function openViewer(list, index) {
@@ -24,6 +26,9 @@ export function openViewer(list, index) {
   const info = h('aside', { class: 'v-info' });
   const counter = h('div', { class: 'v-count' });
   const zoomLabel = h('span', { class: 'v-zoomlabel' });
+  let liveOn = livePref();
+  let liveVid = null, liveStartedFor = null;
+  const liveBtn = h('button', { class: 'v-live', style: { display: 'none' }, onclick: () => toggleLive() });
   const dlBtn = h('button', { class: 'icon-btn v-dl', title: 'Download original (D)', html: icon('download'), onclick: () => download() });
   const el = h('div', { class: 'viewer' + (showInfo ? ' with-info' : '') },
     h('div', { class: 'v-top' },
@@ -33,6 +38,7 @@ export function openViewer(list, index) {
         counter),
       h('div', { class: 'v-actions' },
         zoomLabel,
+        liveBtn,
         dlBtn,
         h('button', { class: 'icon-btn', title: 'Shuffle slideshow', html: icon('shuffle'), onclick: () => { close(); startSlideshow({ title: 'Slideshow', assets: list }); } }),
         h('button', { class: 'icon-btn', title: 'Full screen (F)', html: icon('expand'), onclick: () => window.bridge.setFullscreen() }),
@@ -46,6 +52,41 @@ export function openViewer(list, index) {
     try { localStorage.setItem(INFO_KEY, showInfo ? '1' : '0'); } catch { /* ignore */ }
     el.classList.toggle('with-info', showInfo);
     setTimeout(() => miniMap?.invalidateSize(), 300);
+  }
+
+  // ---------- Live Photos ----------
+  // A Live Photo is a still plus a short motion clip. With Live on, the clip plays once over the still; off, you just see the still.
+  function stopLive() {
+    if (liveVid) { liveVid.pause(); liveVid.remove(); liveVid = null; }
+    liveStartedFor = null;
+  }
+  function playLive(a) {
+    if (!zoomEl || !a.livePhotoVideoId) return;
+    stopLive();
+    const vid = h('video', { class: 'v-img v-livevid', src: videoUrl(a.livePhotoVideoId), playsinline: true });
+    vid.addEventListener('playing', () => vid.classList.add('ready'));
+    vid.addEventListener('ended', () => { vid.classList.remove('ready'); setTimeout(() => { if (liveVid === vid) { vid.remove(); liveVid = null; } }, 350); });
+    vid.addEventListener('error', () => { if (liveVid === vid) { vid.remove(); liveVid = null; } });
+    zoomEl.append(vid);
+    liveVid = vid;
+    liveStartedFor = a.id;
+    vid.play().catch(() => { vid.muted = true; vid.play().catch(() => {}); }); // autoplay with sound can be refused; fall back to muted
+  }
+  // Keep the Live button and playback in step with the photo on screen.
+  function syncLive(a) {
+    const live = isLivePhoto(a);
+    liveBtn.style.display = live ? '' : 'none';
+    liveBtn.classList.toggle('on', liveOn);
+    liveBtn.innerHTML = `${icon('live', 15)}<span>LIVE${liveOn ? '' : ' OFF'}</span>`;
+    liveBtn.title = liveOn ? 'Live Photo is on – click to show the still only (L)' : 'Live Photo is off – click to play the motion (L)';
+    if (!live || !liveOn) { stopLive(); return; }
+    if (liveStartedFor !== a.id && hiImg?.classList.contains('ready')) playLive(a);
+  }
+  function toggleLive() {
+    liveOn = !liveOn;
+    try { localStorage.setItem(LIVE_KEY, liveOn ? '1' : '0'); } catch { /* ignore */ }
+    liveStartedFor = null;
+    syncLive(list[i]);
   }
 
   // ---------- download original ----------
@@ -136,6 +177,7 @@ export function openViewer(list, index) {
     const a = list[i];
     counter.textContent = `${i + 1} of ${list.length}`;
     stage.replaceChildren();
+    stopLive();
     zoomEl = null; hiImg = null; origTried = false;
     resetZoom(false);
     if (!a.type) {
@@ -152,15 +194,16 @@ export function openViewer(list, index) {
       stage.append(vid);
     } else {
       const lo = h('img', { src: thumbUrl(a.id, 'thumbnail'), class: 'v-img v-lo', draggable: 'false' });
-      const hi = h('img', { src: thumbUrl(a.id, 'preview'), class: 'v-img v-hi', draggable: 'false', onload: () => { hi.classList.add('ready'); setTimeout(() => lo.remove(), 300); } });
+      const hi = h('img', { src: thumbUrl(a.id, 'preview'), class: 'v-img v-hi', draggable: 'false', onload: () => { hi.classList.add('ready'); setTimeout(() => lo.remove(), 300); syncLive(a); } });
       hiImg = hi;
       zoomEl = h('div', { class: 'v-zoom' }, lo, hi);
       stage.append(zoomEl);
     }
     for (const n of [list[i + 1], list[i - 1]]) if (n && !isVideo(n)) new Image().src = thumbUrl(n.id, 'preview');
     renderInfo(a);
+    syncLive(a);
     // always pull full detail (people, exact coordinates) for the info panel
-    assetDetail(a.id).then((d) => { Object.assign(a, d); if (list[i] === a) renderInfo(a); }).catch(() => {});
+    assetDetail(a.id).then((d) => { Object.assign(a, d); if (list[i] === a) { renderInfo(a); syncLive(a); } }).catch(() => {});
   }
 
   // Tell the user why a video won't play and give them a way to watch it anyway.
@@ -233,6 +276,7 @@ export function openViewer(list, index) {
     else if (ev.key === 'ArrowLeft') go(-1);
     else if (ev.key.toLowerCase() === 'i') toggleInfo();
     else if (ev.key.toLowerCase() === 'd') download();
+    else if (ev.key.toLowerCase() === 'l' && isLivePhoto(list[i])) toggleLive();
     else if (ev.key.toLowerCase() === 'f') window.bridge.setFullscreen();
     else if (ev.key === '+' || ev.key === '=') { const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s * 1.4, true); }
     else if (ev.key === '-') { const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.s / 1.4, true); }

@@ -77,8 +77,10 @@ function libraryView(el) {
     document.getElementById('content').scrollTop = 0;
 
     if (mode === 'all' || mode === 'days') {
+      body.append(h('div', { class: 'stream-status' }, 'Loading your library…'));
       const months = await monthsP;
       if (!body.isConnected || (mode !== 'all' && mode !== 'days')) return;
+      body.replaceChildren();
       const m = mode === 'days' ? 'day' : 'month';
       // With the server's month list every month is a placeholder (instant jumps, loads on demand);
       // without it fall back to plain infinite scroll.
