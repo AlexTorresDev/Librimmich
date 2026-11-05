@@ -53,6 +53,7 @@ export async function placesView(el) {
   let cluster = null, heat = null;
   let moveT;
 
+  const plainIcon = L.divIcon({ className: 'pin', iconSize: [54, 54], html: '' });
   const thumbIcon = (id, count) => L.divIcon({
     className: 'pin', iconSize: [54, 54],
     html: `<div class="pin-in"><img src="${thumbUrl(id)}" draggable="false">${count > 1 ? `<b>${count > 999 ? '999+' : count}</b>` : ''}</div>`,
@@ -65,13 +66,22 @@ export async function placesView(el) {
       chunkedLoading: true, showCoverageOnHover: false, maxClusterRadius: 70,
       iconCreateFunction: (c) => { const k = c.getAllChildMarkers(); return thumbIcon(k[Math.floor(k.length / 2)].options.assetId, c.getChildCount()); },
     });
+    // A cheap shared icon until a marker is actually drawn; only then is its thumbnail icon built.
     cluster.addLayers(markers.map((m) => {
-      const mk = L.marker([m.lat, m.lon], { icon: thumbIcon(m.id, 1), assetId: m.id });
+      const mk = L.marker([m.lat, m.lon], { icon: plainIcon, assetId: m.id });
+      mk.once('add', () => mk.setIcon(thumbIcon(m.id, 1)));
       mk.on('click', () => openViewer([{ id: m.id }], 0));
       return mk;
     }));
-    heat = L.heatLayer(markers.map((m) => [m.lat, m.lon, 0.6]), { radius: 16, blur: 22, maxZoom: 9, minOpacity: 0.35, gradient: { 0.2: '#4facfe', 0.45: '#5ee7a0', 0.7: '#ffd86f', 1: '#ff5e62' } });
-    map.addLayer(view === 'heat' ? heat : cluster);
+    heat = null; // built on demand (see heatLayer())
+    map.addLayer(view === 'heat' ? heatLayer() : cluster);
+  }
+
+  function heatLayer() {
+    if (!heat) {
+      heat = L.heatLayer(markers.map((m) => [m.lat, m.lon, 0.6]), { radius: 16, blur: 22, maxZoom: 9, minOpacity: 0.35, gradient: { 0.2: '#4facfe', 0.45: '#5ee7a0', 0.7: '#ffd86f', 1: '#ff5e62' } });
+    }
+    return heat;
   }
 
   function fit() { try { map.fitBounds(L.latLngBounds(markers.map((m) => [m.lat, m.lon])).pad(0.15), { maxZoom: 6 }); } catch { /* single point */ } }
@@ -121,8 +131,8 @@ export async function placesView(el) {
 
   function setView(v) {
     view = v;
-    map.removeLayer(cluster); map.removeLayer(heat);
-    map.addLayer(v === 'heat' ? heat : cluster);
+    map.removeLayer(cluster); if (heat) map.removeLayer(heat);
+    map.addLayer(v === 'heat' ? heatLayer() : cluster);
     drawBar();
   }
 

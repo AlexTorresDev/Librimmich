@@ -1,6 +1,6 @@
 import { h, icon, assetDate, fmtRange, plural } from '../util.js';
 import { api, personUrl, timelineMonths, searchAssets, fetchMany, thumbUrl, shuffle } from '../api.js';
-import { assetGrid, assetStream } from '../grid.js';
+import { assetGrid, assetStream, monthStream } from '../grid.js';
 import { heroBanner, coverCard, pageHeader, skeletons } from '../components.js';
 
 // ---------- Photos / Favorites / Search ----------
@@ -11,7 +11,7 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 let pendingJump = null; // month key to scroll to once Days view opens
 
 // Lazily fetch a cover photo for a date range as the card scrolls into view.
-function lazyCover(card, from, to) {
+function lazyCover(card, from, to, big = false) {
   let started = false;
   const load = async () => {
     if (started) return;
@@ -20,7 +20,7 @@ function lazyCover(card, from, to) {
       const r = await searchAssets({ takenAfter: from.toISOString(), takenBefore: to.toISOString() }, 1, 40);
       const pick = shuffle(r.items.filter((a) => a.type !== 'VIDEO'))[0] || r.items[0];
       if (!pick) return;
-      const img = h('img', { src: thumbUrl(pick.id, 'preview'), alt: '', draggable: 'false' });
+      const img = h('img', { src: thumbUrl(pick.id, big ? 'preview' : 'thumbnail'), alt: '', draggable: 'false' });
       img.onload = () => img.classList.add('in');
       card.querySelector('.cover-slot').append(img);
     } catch { /* leave the gradient */ }
@@ -77,10 +77,15 @@ function libraryView(el) {
     document.getElementById('content').scrollTop = 0;
 
     if (mode === 'all' || mode === 'days') {
-      const s = assetStream({}, { mode: mode === 'days' ? 'day' : 'month', months: monthsP });
+      const months = await monthsP;
+      if (!body.isConnected || (mode !== 'all' && mode !== 'days')) return;
+      const m = mode === 'days' ? 'day' : 'month';
+      // With the server's month list every month is a placeholder (instant jumps, loads on demand);
+      // without it fall back to plain infinite scroll.
+      const s = months?.length ? monthStream(months, { mode: m }) : assetStream({}, { mode: m });
       cur = s;
       body.append(s.el);
-      if (pendingJump) { const k = pendingJump; pendingJump = null; setTimeout(() => s.jump(k), 60); }
+      if (pendingJump) { const k = pendingJump; pendingJump = null; setTimeout(() => s.jump(k), 30); }
       return;
     }
 
@@ -97,7 +102,7 @@ function libraryView(el) {
         const card = h('a', { class: 'year-card', onclick: () => { year = y; setMode('months', { keepYear: true }); } },
           h('div', { class: 'cover-slot' }), h('div', { class: 'cover-shade' }),
           h('div', { class: 'cover-text' }, h('b', {}, y), h('span', {}, plural(n, 'item'))));
-        observers.push(lazyCover(card, new Date(Date.UTC(+y, 0, 1)), new Date(Date.UTC(+y + 1, 0, 1))));
+        observers.push(lazyCover(card, new Date(Date.UTC(+y, 0, 1)), new Date(Date.UTC(+y + 1, 0, 1)), true));
         grid.append(card);
       }
       body.replaceChildren(grid);

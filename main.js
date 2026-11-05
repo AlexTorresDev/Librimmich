@@ -53,14 +53,27 @@ function cacheRead(sub, key) {
     return { data: fs.readFileSync(f), meta };
   } catch { return null; }
 }
+// Writes are fire-and-forget so a cache miss never blocks the UI; data lands before its .meta file,
+// so a reader that finds the .meta can always trust the data.
+const madeDirs = new Set();
 function cacheWrite(sub, key, data, meta) {
+  const dir = cacheDir(sub);
+  const f = path.join(dir, scope() + key);
+  (async () => {
+    if (!madeDirs.has(dir)) { await fs.promises.mkdir(dir, { recursive: true }); madeDirs.add(dir); }
+    const tmp = f + '.tmp' + process.pid;
+    await fs.promises.writeFile(tmp, data);
+    await fs.promises.rename(tmp, f);
+    await fs.promises.writeFile(f + '.meta', JSON.stringify(meta));
+  })().catch(() => { /* cache is best-effort */ });
+}
+
+async function cacheReadAsync(sub, key) {
   try {
-    const dir = cacheDir(sub);
-    fs.mkdirSync(dir, { recursive: true });
-    const f = path.join(dir, scope() + key);
-    fs.writeFileSync(f, data);
-    fs.writeFileSync(f + '.meta', JSON.stringify(meta));
-  } catch { /* cache is best-effort */ }
+    const f = path.join(cacheDir(sub), scope() + key);
+    const [meta, data] = await Promise.all([fs.promises.readFile(f + '.meta', 'utf8'), fs.promises.readFile(f)]);
+    return { data, meta: JSON.parse(meta) };
+  } catch { return null; }
 }
 
 function dirSize(dir) {
@@ -178,7 +191,7 @@ app.whenReady().then(() => {
     const cors = { 'Access-Control-Allow-Origin': '*' };
     const key = hash(target);
     if (cacheable) {
-      const hit = cacheRead('thumbs', key);
+      const hit = await cacheReadAsync('thumbs', key);
       if (hit) return new Response(hit.data, { headers: { 'Content-Type': hit.meta.type, ...cors } });
     }
     const headers = { 'x-api-key': settings.apiKey };

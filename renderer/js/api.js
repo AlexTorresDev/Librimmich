@@ -7,7 +7,7 @@ export const originalUrl = (id) => `immich://asset/${id}/original`;
 export const videoUrl = (id) => `immich://asset/${id}/video`;
 export const personUrl = (id) => `immich://person/${id}`;
 
-export async function searchAssets(filter, page = 1, size = 200) {
+export async function searchAssets(filter, page = 1, size = 200, { people = false } = {}) {
   const { query, ...rest } = filter;
   if (query) {
     // Text query -> Immich's smart (CLIP) search, which accepts the same filters.
@@ -18,17 +18,17 @@ export async function searchAssets(filter, page = 1, size = 200) {
   }
   const r = await api('/search/metadata', {
     method: 'POST',
-    body: { ...rest, page, size, withExif: true, withPeople: true, order: 'desc' },
+    body: { ...rest, page, size, withExif: true, ...(people ? { withPeople: true } : {}), order: 'desc' },
   });
   return r.assets;
 }
 
 // Pull up to `max` assets for a filter (used to feed slideshows and memories).
-export async function fetchMany(filter, max = 1500) {
+export async function fetchMany(filter, max = 1500, opts = {}) {
   const out = [];
   let page = 1;
   while (out.length < max) {
-    const r = await searchAssets(filter, page, Math.min(1000, max - out.length));
+    const r = await searchAssets(filter, page, Math.min(1000, max - out.length), opts);
     out.push(...r.items);
     if (!r.nextPage) break;
     page = Number(r.nextPage);

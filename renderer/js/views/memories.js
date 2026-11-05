@@ -7,6 +7,7 @@ import { loadMarkers } from './places.js';
 
 // id -> memory, so the detail route can find what the list built
 const store = new Map();
+let memCache = null; // { t, list } – generated memories for this session
 
 function topBy(items, fn, n = 3, min = 1) {
   const c = new Map();
@@ -66,11 +67,19 @@ export async function memoriesView(el) {
 
   const list = [];
   let dead = false;
+  const fromCache = memCache && Date.now() - memCache.t < 10 * 60 * 1000;
   const draw = () => {
     if (dead) return;
     list.sort((a, b) => (a.kind === 'day' ? -1 : 0) - (b.kind === 'day' ? -1 : 0) || b.end - a.end);
     grid.replaceChildren(...list.map((m, i) => memoryCard(m, i)));
   };
+
+  if (fromCache) {
+    list.push(...memCache.list);
+    status.textContent = '';
+    draw();
+    return { title: 'Memories', destroy: () => { dead = true; } };
+  }
 
   // 1) Immich's own "on this day" memories
   try {
@@ -99,7 +108,7 @@ export async function memoriesView(el) {
       while (idx < cities.length && !dead) {
         const [country, city] = cities[idx++];
         try {
-          const assets = await fetchMany({ city, ...(country ? { country } : {}) }, 700);
+          const assets = await fetchMany({ city, ...(country ? { country } : {}) }, 500, { people: true });
           for (const trip of splitTrips(assets)) {
             const d0 = assetDate(trip[0]), d1 = assetDate(trip[trip.length - 1]);
             const m = build({ id: `t-${city}-${d0.getTime()}`, kind: 'trip', title: city, subtitle: `${fmtRange(d0, d1)}${country ? ' · ' + country : ''}`, assets: trip, place: [city, country].filter(Boolean).join(', ') });
@@ -114,12 +123,14 @@ export async function memoriesView(el) {
 
   status.textContent = list.length ? '' : 'No memories yet — add dated, geotagged photos to Immich and they’ll gather here.';
   draw();
+  if (!dead && list.length) memCache = { t: Date.now(), list: list.slice() };
   return { title: 'Memories', destroy: () => { dead = true; } };
 }
 
 function mosaic(m, count = 5) {
+  const size = count > 5 ? 'preview' : 'thumbnail';
   const imgs = m.covers.slice(0, count);
-  return h('div', { class: `mosaic n${imgs.length}` }, imgs.map((a) => h('div', { class: 'mo' }, h('img', { src: thumbUrl(a.id, 'preview'), loading: 'lazy', alt: '', draggable: 'false' }))));
+  return h('div', { class: `mosaic n${imgs.length}` }, imgs.map((a) => h('div', { class: 'mo' }, h('img', { src: thumbUrl(a.id, size), loading: 'lazy', alt: '', draggable: 'false' }))));
 }
 
 function memoryCard(m, i) {

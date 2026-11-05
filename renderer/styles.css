@@ -346,3 +346,7 @@ button, input, select { font: inherit; color: inherit; }
 .nav-saved { height: 30px; padding-left: 20px; font-size: 13px; color: var(--muted); }
 .nav-saved span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; margin: 0 6px 0 2px; }
+
+/* month placeholders */
+.mph-title { margin-bottom: 8px; }
+.dayh { margin: 18px 2px 8px; font-size: 17px; letter-spacing: -.2px; }

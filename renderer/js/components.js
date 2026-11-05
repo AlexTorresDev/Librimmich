@@ -51,7 +51,7 @@ export function heroBanner({ title, subtitle, kicker, assets, filter, avatar, sl
 // A caption block below a cover image — used for albums, places.
 export function coverCard({ cover, title, sub, href, onclick }) {
   return h('a', { class: 'card', href, onclick },
-    h('div', { class: 'card-cover' }, cover ? h('img', { src: thumbUrl(cover, 'preview'), loading: 'lazy', alt: '', draggable: 'false' }) : null),
+    h('div', { class: 'card-cover' }, cover ? h('img', { src: thumbUrl(cover, 'thumbnail'), loading: 'lazy', alt: '', draggable: 'false' }) : null),
     h('div', { class: 'card-title' }, title),
     sub ? h('div', { class: 'card-sub' }, sub) : null);
 }

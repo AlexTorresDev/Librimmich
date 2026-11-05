@@ -4,7 +4,7 @@ import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 
 const ROW_H = 210;
-const PAGE = 500;
+const PAGE = 250;
 
 function aspect(a) {
   const e = a.exifInfo || {};
@@ -139,4 +139,124 @@ export function assetStream(filter, { grouped = true, timeline: showTimeline = t
   io.observe(sentinel);
 
   return { el: root, all, jump, destroy: () => { destroyed = true; io.disconnect(); tl?.destroy(); } };
+}
+
+/**
+ * Timeline grid built from the server's month list (every month with photos, newest first).
+ * Every month gets a placeholder section up front, so jumping to any month is instant;
+ * a month's photos are only fetched when it scrolls near the viewport.
+ *   mode 'month' = one grid per month, mode 'day' = a heading and grid per day.
+ */
+export function monthStream(months, { mode = 'month' } = {}) {
+  const root = h('div', { class: 'stream mstream' });
+  const scroller = document.getElementById('content');
+  const groups = new Map(); // key -> { section, body, count, assets, loaded, loading }
+  let destroyed = false;
+
+  const gridWidth = () => Math.max(400, (scroller.clientWidth || 1000) - 22 * 2 - 54);
+  // Rough height of an unloaded month so the scrollbar and jumps are about right.
+  const estimate = (count) => {
+    const perRow = Math.max(1, Math.floor(gridWidth() / (ROW_H * 1.4 + 3)));
+    const rows = Math.ceil(count / perRow);
+    const heads = mode === 'day' ? Math.min(31, Math.ceil(count / 6)) * 48 : 56;
+    return rows * (ROW_H + 3) + heads;
+  };
+  const flat = () => { const out = []; for (const g of groups.values()) if (g.assets) out.push(...g.assets); return out; };
+  // Make sure the neighbouring months are loaded so the viewer's arrow keys can cross month boundaries.
+  const open = async (a) => {
+    const keys = [...groups.keys()];
+    const i = keys.indexOf(monthKey(assetDate(a)));
+    await Promise.all([keys[i - 1], keys[i + 1]].filter(Boolean).map((k) => loadMonth(k)));
+    const list = flat();
+    openViewer(list, Math.max(0, list.indexOf(a)));
+  };
+
+  for (const m of months) {
+    const d = new Date(Date.UTC(+m.key.slice(0, 4), +m.key.slice(5), 1));
+    const body = h('div', { class: 'mbody', style: { minHeight: `${estimate(m.count)}px` } });
+    const section = h('section', { class: 'month mmonth', 'data-key': m.key },
+      mode === 'month' ? h('h2', {}, monthLabel(d)) : h('h2', { class: 'mph-title' }, monthLabel(d)), body);
+    groups.set(m.key, { section, body, count: m.count, assets: null, loaded: false, loading: false });
+    root.append(section);
+  }
+
+  function render(g, items) {
+    g.assets = items;
+    g.body.replaceChildren();
+    g.body.style.minHeight = '';
+    if (mode === 'month') {
+      const grid = h('div', { class: 'jgrid' });
+      for (const a of items) grid.append(tile(a, () => open(a)));
+      grid.append(h('span', { class: 'jfill' }));
+      g.body.append(grid);
+      return;
+    }
+    g.section.querySelector('.mph-title')?.remove(); // day headings replace the month heading
+    let curKey = null, grid = null;
+    for (const a of items) {
+      const d = assetDate(a);
+      const k = `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+      if (k !== curKey) {
+        curKey = k;
+        grid = h('div', { class: 'jgrid' }, h('span', { class: 'jfill' }));
+        g.body.append(h('div', { class: 'daygroup' }, h('h2', { class: 'dayh' }, dayLabel(d)), grid));
+      }
+      grid.insertBefore(tile(a, () => open(a)), grid.lastChild);
+    }
+  }
+
+  async function loadMonth(key) {
+    const g = groups.get(key);
+    if (!g || g.loaded || g.loading || destroyed) return g;
+    g.loading = true;
+    const y = +key.slice(0, 4), mo = +key.slice(5);
+    // widen by 14h so timezone offsets can't push a photo out of its month; filtered exactly below
+    const after = new Date(Date.UTC(y, mo, 1) - 14 * 36e5).toISOString();
+    const before = new Date(Date.UTC(y, mo + 1, 1) + 14 * 36e5).toISOString();
+    try {
+      const items = [];
+      let page = 1;
+      for (;;) {
+        const r = await searchAssets({ takenAfter: after, takenBefore: before }, page, 1000);
+        items.push(...r.items);
+        if (!r.nextPage || items.length > 8000) break;
+        page = Number(r.nextPage);
+      }
+      if (destroyed) return g;
+      const mine = items.filter((a) => monthKey(assetDate(a)) === key).sort((a, b) => assetDate(b) - assetDate(a));
+      g.loaded = true;
+      render(g, mine);
+    } catch (e) {
+      g.loading = false;
+      g.body.replaceChildren(h('div', { class: 'stream-status' }, `Couldn’t load: ${e.message}`));
+      return g;
+    }
+    g.loading = false;
+    return g;
+  }
+
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); loadMonth(e.target.dataset.key); }
+  }, { root: scroller, rootMargin: '1400px 0px' });
+  for (const g of groups.values()) io.observe(g.section);
+  // the first screenful shouldn't depend on the observer firing
+  months.slice(0, 2).forEach((m) => loadMonth(m.key));
+
+  async function jump(key) {
+    const g = groups.get(key);
+    if (!g) return;
+    const align = () => {
+      const top = g.section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8;
+      scroller.scrollTo({ top, behavior: 'auto' });
+    };
+    align();                // instant: every month already has a placeholder
+    await loadMonth(key);   // then fill it in and re-align in case the real height differs
+    if (!destroyed) { align(); tl.markActive(); }
+  }
+
+  const tl = createTimeline({ scroller, groups, jump });
+  document.querySelector('.main').append(tl.el);
+  tl.build(months);
+
+  return { el: root, all: [], jump, destroy: () => { destroyed = true; io.disconnect(); tl.destroy(); } };
 }
