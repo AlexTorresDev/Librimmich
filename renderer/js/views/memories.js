@@ -59,8 +59,15 @@ function splitTrips(assets) {
   return trips.filter((t) => t.length >= 10);
 }
 
+// A slideshow the user described on the "New Slideshow" page, shown with the same detail view as a memory.
+export function makeCustomMemory({ id, title, subtitle, assets, place, back }) {
+  const mem = build({ id, kind: 'custom', title, subtitle, assets, place });
+  mem.back = back;
+  return mem;
+}
+
 export async function memoriesView(el) {
-  const head = h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Memories'), h('p', {}, 'Moments from your library, gathered for you')));
+  const head = h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Memories'), h('p', {}, 'Moments from your library, gathered for you')), h('a', { class: 'btn primary', href: '#/create', html: `${icon('play', 15)} New Slideshow` }));
   const grid = h('div', { class: 'memory-grid' });
   const status = h('div', { class: 'stream-status' }, 'Gathering memories…');
   el.append(head, grid, status);
@@ -162,7 +169,7 @@ export async function memoryView(el, { id }) {
       h('div', { class: 'hero-shade' }),
       h('div', { class: 'hero-body' },
         h('div', { class: 'hero-text' },
-          h('div', { class: 'kicker' }, m.kind === 'day' ? 'On this day' : 'Memory'),
+          h('div', { class: 'kicker' }, m.kind === 'day' ? 'On this day' : m.kind === 'custom' ? 'Slideshow' : 'Memory'),
           h('h1', {}, m.title),
           h('div', { class: 'memory-sub' }, m.subtitle),
           h('p', {}, m.summary),
@@ -177,5 +184,5 @@ export async function memoryView(el, { id }) {
           } }),
           h('button', { class: 'btn primary hero-play', html: `${icon('shuffle', 18)} Play Memory`, onclick: () => startSlideshow({ title: m.title, subtitle: m.subtitle, assets: m.assets }) })))),
     assetGrid(m.assets));
-  return { title: m.title, back: '#/memories' };
+  return { title: m.title, back: m.back || '#/memories' };
 }

@@ -1,5 +1,5 @@
 import { h, icon, shuffle, fmtDay, assetDate, placeOf, parseDuration } from './util.js';
-import { thumbUrl, videoUrl, isVideo, fetchMany } from './api.js';
+import { thumbUrl, videoUrl, isVideo, fetchMany, assetDetail } from './api.js';
 import { createMusic } from './music.js';
 
 let active = null;
@@ -90,8 +90,19 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     });
   }
 
+  let skips = 0;
   async function show(a, dir = 1) {
     clearTimeout(timer);
+    // Items from the map only carry an id, so find out whether this one is a photo or a video first.
+    if (!a.type) {
+      try { Object.assign(a, await assetDetail(a.id)); } catch { /* treat as a photo */ }
+      if (stopped) return;
+    }
+    if (isVideo(a) && !opts.videos) {
+      if (++skips > 40) { loading.remove(); caption.textContent = 'Only videos here — turn on “Include videos”.'; caption.classList.add('in'); return; }
+      return advance(dir);
+    }
+    skips = 0;
     const img = await load(a);
     if (stopped) return;
     if (img === undefined) return advance(dir);
@@ -126,7 +137,8 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     caption.classList.remove('in');
     setTimeout(() => { caption.textContent = parts.join('  ·  '); caption.classList.add('in'); }, 400);
     const nx = queue[(pos + 1) % queue.length];
-    if (nx && !isVideo(nx)) new Image().src = thumbUrl(nx.id, 'preview');
+    if (nx && !nx.type) assetDetail(nx.id).then((d) => Object.assign(nx, d)).catch(() => {});
+    else if (nx && !isVideo(nx)) new Image().src = thumbUrl(nx.id, 'preview');
     if (!paused) timer = setTimeout(() => advance(1), dur);
   }
 

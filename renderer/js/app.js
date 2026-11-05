@@ -4,10 +4,12 @@ import { TRANSITIONS } from './slideshow.js';
 import { searchView, parseSearchArg, searchHref, loadSaved } from './views/search.js';
 import { placesView, placeView } from './views/places.js';
 import { memoriesView, memoryView } from './views/memories.js';
+import { createView } from './views/create.js';
 
 const NAV = [
   ['photos', 'Library', '#/photos'],
   ['memories', 'Memories', '#/memories'],
+  ['play', 'New Slideshow', '#/create'],
   ['albums', 'Albums', '#/albums'],
   ['people', 'People', '#/people'],
   ['places', 'Places', '#/places'],
@@ -25,6 +27,7 @@ const ROUTES = [
   [/^#\/videos$/, (el) => mediaView(el, 'videos')],
   [/^#\/screenshots$/, (el) => mediaView(el, 'screenshots')],
   [/^#\/recent$/, (el) => mediaView(el, 'recent')],
+  [/^#\/create$/, (el) => createView(el)],
   [/^#\/memories$/, (el) => memoriesView(el)],
   [/^#\/memories\/(.+)$/, (el, [id]) => memoryView(el, { id })],
   [/^#\/albums$/, (el) => albumsView(el)],

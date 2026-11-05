@@ -21,7 +21,7 @@ export function parseSearchArg(arg) {
 export const isEmpty = (f) => !Object.values(f).some((v) => (Array.isArray(v) ? v.length : v !== undefined && v !== '' && v !== false));
 
 // UI filter -> Immich search body
-function toApi(f) {
+export function toApi(f) {
   const o = {};
   if (f.query) o.query = f.query;
   if (f.people?.length) o.personIds = f.people;
