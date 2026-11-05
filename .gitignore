@@ -1,6 +1,8 @@
 node_modules/
 dist/
-release/
 build-out/
 *.log
 .DS_Store
+# keep the built installers, but not build intermediates
+release/*
+!release/*.exe
