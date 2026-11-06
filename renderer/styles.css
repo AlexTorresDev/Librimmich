@@ -499,3 +499,15 @@ button, input, select { font: inherit; color: inherit; }
 /* ...and position it absolutely: a percentage height inside a grid container doesn't resolve, which is why tall photos overflowed. */
 .cu-media img, .cu-media video { position: absolute; inset: 0; }
 .cu-vwrap { position: absolute; inset: 0; display: block; } .cu-vwrap img, .cu-vwrap video { position: absolute; inset: 0; }
+
+/* Clean Up: file size + video scrub bar */
+.cu-fsz { font-style: normal; font-weight: 700; color: #fff; opacity: .95; } .cu-fsz:not(:empty)::before { content: ' · '; font-weight: 400; opacity: .7; }
+.cu-vctl { bottom: 104px; }
+.cu-scrub { position: absolute; left: 14px; right: 14px; bottom: 66px; display: flex; align-items: center; gap: 10px; z-index: 5; }
+.cu-t { color: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0,0,0,.8); min-width: 30px; } .cu-scrub .cu-t:last-child { text-align: right; }
+.cu-track { position: relative; flex: 1; height: 22px; cursor: pointer; touch-action: none; }
+.cu-track::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 5px; margin-top: -2.5px; border-radius: 3px; background: rgba(255,255,255,.35); }
+.cu-track .fill { position: absolute; left: 0; top: 50%; height: 5px; margin-top: -2.5px; width: 0; border-radius: 3px; background: #fff; }
+.cu-track .knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.6); transition: transform .12s; left: 0; }
+.cu-track:hover .knob { transform: scale(1.3); } .cu-track:hover::before, .cu-track:hover .fill { height: 7px; margin-top: -3.5px; }
+.cu-tip { position: absolute; bottom: 24px; transform: translateX(-50%); padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 11px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .12s; white-space: nowrap; } .cu-track:hover .cu-tip { opacity: 1; }

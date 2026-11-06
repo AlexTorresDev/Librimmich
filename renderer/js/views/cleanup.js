@@ -1,4 +1,4 @@
-import { h, icon, toast, plural, assetDate, monthKey, fmtDay, dayLabel, placeOf, releaseVideos, fmtBytes } from '../util.js';
+import { h, icon, toast, plural, assetDate, monthKey, fmtDay, dayLabel, placeOf, releaseVideos, fmtBytes, fmtDuration, parseDuration } from '../util.js';
 import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo, assetDetail } from '../api.js';
 
 // Clean Up: swipe through one month of photos (left = delete, right = keep), review what you marked,
@@ -203,7 +203,7 @@ export async function cleanupMonthView(el, { key }) {
         h('div', { class: 'cu-top-r' }, bigBtn, undoBtn, doneBtn)),
       bar, stage,
       h('div', { class: 'cu-controls' }, delBtn, keepBtn),
-      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   [ ] previous / next day   ·   scroll or double-click to zoom   ·   F full screen'));
+      h('div', { class: 'cu-hint' }, '← delete   ·   → keep   ·   Z undo   ·   [ ] previous / next day   ·   , . scrub video   ·   scroll or double-click to zoom   ·   F full screen'));
     if (resumed && !swipeScreen.shown) toast(`Picked up where you left off (${decisions.size} already reviewed)`);
     swipeScreen.shown = true;
     drawStack();
@@ -213,6 +213,14 @@ export async function cleanupMonthView(el, { key }) {
     counter.textContent = `${Math.min(idx + 1, assets.length)} of ${assets.length} · ${delCount()} marked to delete`;
     updateTimeline();
     undoBtn.disabled = !history.length;
+  }
+
+  // "12.4 MB" (and "· 0:12" for videos): small, but it's what you want to know when deciding what to delete.
+  function fileInfo(a) {
+    const bits = [];
+    if (sizeOf(a)) bits.push(fmtBytes(sizeOf(a)));
+    if (isVideo(a)) { const d = a.realDuration || parseDuration(a.duration); if (d > 0) bits.push(fmtDuration(d)); } // realDuration = measured from the file itself
+    return bits.join(' · ');
   }
 
   // The photo on top of the pile plays automatically if it's a video (muted unless you turn sound on; the choice is remembered).
@@ -228,14 +236,48 @@ export async function cleanupMonthView(el, { key }) {
     const paint = () => { muteBtn.innerHTML = icon(v.muted ? 'mute' : 'volume', 18); playBtn.innerHTML = icon(v.paused ? 'play' : 'pause', 18); };
     v.addEventListener('play', paint); v.addEventListener('pause', paint);
     v.togglePlay = toggle;
+
+    // Scrub bar: drag (or click) anywhere on it to jump to that moment; the video pauses while you drag and carries on after.
+    const cur = h('span', { class: 'cu-t' }, '0:00'), total = h('span', { class: 'cu-t' }, '0:00');
+    const fill = h('i', { class: 'fill' }), knob = h('i', { class: 'knob' }), tip = h('div', { class: 'cu-tip' });
+    const track = h('div', { class: 'cu-track' }, fill, knob, tip);
+    const scrub = h('div', { class: 'cu-scrub' }, cur, track, total);
+    const length = () => (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : parseDuration(a.duration));
+    const paintTime = () => {
+      const d = length(), p = d ? Math.min(1, v.currentTime / d) : 0;
+      fill.style.width = `${p * 100}%`; knob.style.left = `${p * 100}%`;
+      cur.textContent = fmtDuration(v.currentTime); total.textContent = fmtDuration(d);
+    };
+    const ratioAt = (clientX) => { const r = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (clientX - r.left) / r.width)); };
+    let scrubbing = false, wasPlaying = false;
+    const seekTo = (clientX) => { const d = length(); if (d) { v.currentTime = ratioAt(clientX) * d; paintTime(); } };
+    track.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();                         // never start swiping the card from here
+      scrubbing = true; wasPlaying = !v.paused; v.pause();
+      try { track.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      seekTo(e.clientX);
+    });
+    track.addEventListener('pointermove', (e) => {
+      const d = length();
+      if (d) { tip.textContent = fmtDuration(ratioAt(e.clientX) * d); tip.style.left = `${ratioAt(e.clientX) * 100}%`; }
+      if (scrubbing) seekTo(e.clientX);
+    });
+    const endScrub = () => { if (!scrubbing) return; scrubbing = false; if (wasPlaying) v.play().catch(() => {}); };
+    track.addEventListener('pointerup', endScrub);
+    track.addEventListener('pointercancel', endScrub);
+    v.addEventListener('timeupdate', paintTime); v.addEventListener('loadedmetadata', paintTime); v.addEventListener('durationchange', paintTime);
+    v.addEventListener('loadedmetadata', () => { // the file knows its real length better than the stored value
+      if (Number.isFinite(v.duration) && v.duration > 0) { a.realDuration = v.duration; const em = v.closest('.cu-card')?.querySelector('.cu-fsz'); if (em) em.textContent = fileInfo(a); }
+    });
+    v.seekBy = (s) => { const d = length(); if (d) { v.currentTime = Math.max(0, Math.min(d - 0.05, v.currentTime + s)); paintTime(); } };
     let retried = false;
     v.addEventListener('error', () => {
       if (!retried) { retried = true; v.src = originalUrl(a.id); v.play().catch(() => {}); return; } // try the original file if the playback stream fails
       wrap.append(h('div', { class: 'cu-vfail' }, 'This video can’t play here — you can still decide from the preview.'));
     });
     v.play().catch(() => { v.muted = true; paint(); v.play().catch(() => {}); }); // autoplay with sound can be refused: fall back to muted
-    wrap.append(h('div', { class: 'cu-vctl' }, playBtn, muteBtn));
-    paint();
+    wrap.append(h('div', { class: 'cu-vctl' }, playBtn, muteBtn), scrub);
+    paint(); paintTime();
     return wrap;
   }
 
@@ -245,7 +287,16 @@ export async function cleanupMonthView(el, { key }) {
       h('img', { class: 'cu-bg', src: thumbUrl(a.id, 'thumbnail'), alt: '', draggable: 'false' }),
       h('div', { class: 'cu-media' }, media),
       h('div', { class: 'cu-stamp del' }, 'DELETE'), h('div', { class: 'cu-stamp keep' }, 'KEEP'),
-      h('div', { class: 'cu-cap' }, h('b', {}, fmtDay(assetDate(a))), h('span', {}, [placeOf(a), a.originalFileName].filter(Boolean).join(' · '))));
+      h('div', { class: 'cu-cap' }, h('b', {}, fmtDay(assetDate(a))),
+        h('span', {}, [placeOf(a), a.originalFileName].filter(Boolean).join(' · '), h('em', { class: 'cu-fsz' }, fileInfo(a)))));
+    // Some servers leave the size out of list results: look it up for the photo on top so the label isn't missing.
+    if (depth === 0 && !sizeOf(a)) {
+      assetDetail(a.id).then((d) => {
+        a.exifInfo = { ...(a.exifInfo || {}), ...(d.exifInfo || {}) };
+        const em = card.querySelector('.cu-fsz');
+        if (em) em.textContent = fileInfo(a);
+      }).catch(() => {});
+    }
     return card;
   }
 
@@ -279,7 +330,7 @@ export async function cleanupMonthView(el, { key }) {
       keep.style.opacity = String(Math.min(1, Math.max(0, dx / 110)));
     };
     card.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button, video')) return;
+      if (e.target.closest('button, video, .cu-scrub')) return;
       dragging = true; sx = e.clientX; sy = e.clientY; dx = 0;
       panning = z.s > 1.01;               // zoomed in: dragging moves the photo instead of swiping it away
       px0 = z.x; py0 = z.y;
@@ -360,7 +411,7 @@ export async function cleanupMonthView(el, { key }) {
       }
     })();
     for (const a of marked) {
-      const t = h('div', { class: 'cu-thumb', title: 'Click to keep this one after all', onclick: () => {
+      const t = h('div', { class: 'cu-thumb', title: `${sizeOf(a) ? fmtBytes(sizeOf(a)) + ' · ' : ''}Click to keep this one after all`, onclick: () => {
         if (rescued.has(a.id)) { rescued.delete(a.id); t.classList.remove('rescued'); } else { rescued.add(a.id); t.classList.add('rescued'); }
         decisions.set(a.id, rescued.has(a.id) ? 'keep' : 'del'); // a rescued photo counts as kept, and that's remembered
         saveProgress(key, decisions);
@@ -446,6 +497,7 @@ export async function cleanupMonthView(el, { key }) {
     if (e.key === 'ArrowLeft') decide('del');
     else if (e.key === 'ArrowRight') decide('keep');
     else if (e.key.toLowerCase() === 'z' || e.key === 'Backspace') undo();
+    else if (e.key === ',' || e.key === '.') { const v = stage.querySelector('.cu-card.d0 video'); if (v?.seekBy) v.seekBy(e.key === ',' ? -5 : 5); }
     else if (e.key === ' ') { const v = stage.querySelector('.cu-card.d0 video'); if (v?.togglePlay) { e.preventDefault(); v.togglePlay(); } }
     else if (e.key === ']') { const n = dayIndexOf(Math.min(idx, assets.length - 1)); if (n >= 0 && n < days.length - 1) jumpTo(days[n + 1].start); }
     else if (e.key === '[') { const n = dayIndexOf(Math.min(idx, assets.length - 1)); if (n >= 0) jumpTo(idx > days[n].start ? days[n].start : (n > 0 ? days[n - 1].start : 0)); }
