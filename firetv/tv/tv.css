@@ -1,0 +1,20 @@
+/* Fire TV overrides on top of the desktop styles */
+html.tv, html.tv body { cursor: none; }
+html.tv * { -webkit-tap-highlight-color: transparent; }
+
+/* the focus ring that follows the remote */
+.tv-focus { outline: 3px solid #fff !important; outline-offset: 2px; position: relative; z-index: 2; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
+.jitem.tv-focus, .card.tv-focus, .person.tv-focus, .memory.tv-focus { transform: scale(1.03); transition: transform .12s; }
+.nav-item.tv-focus { background: var(--active, rgba(255, 255, 255, .16)); }
+
+/* things that only make sense with a mouse or a PC */
+#fs-btn, .v-dl, .hero-btns .btn.glass, .timeline { display: none !important; }
+.slideshow .icon-btn[title^="Download the first"], .slideshow .icon-btn[title^="Full screen"], .v-top .icon-btn[title^="Full screen"] { display: none !important; }
+.topbar { padding-right: 20px !important; }
+.v-top { padding-right: 22px !important; }
+
+/* keep clear of the TV's overscan edge */
+#app { padding: 0; }
+
+#tv-toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%) translateY(20px); padding: 12px 22px; border-radius: 999px; background: rgba(30, 30, 34, .95); color: #fff; font-size: 16px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 9999; }
+#tv-toast.on { opacity: 1; transform: translateX(-50%); }

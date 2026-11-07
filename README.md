@@ -41,3 +41,12 @@ npm run icon       # regenerate build/icon.ico + icon.png
 
 ## Code signing
 Builds are unsigned, so Windows SmartScreen shows "Windows protected your PC" (More info → Run anyway). Signing needs a purchased certificate; set `CSC_LINK` and `CSC_KEY_PASSWORD` before building and electron-builder signs automatically.
+
+## Fire TV version (no Clean Up)
+`firetv/` is an Android app that shows the same pages in a full-screen WebView, with **Clean Up left out**, a remote-control focus ring (arrows move, OK opens, Back goes up/closes, Menu = info / settings, Play/Pause works in videos and slideshows) and the same API-key sign-in. Pictures and video go through a small proxy inside the app that adds the key, keeps thumbnails on the TV, and supports seeking in videos. Not on the TV: exporting videos, downloading originals, and choosing a music folder (the generated soundtrack plays).
+```
+powershell -ExecutionPolicy Bypass -File firetv\build-and-install.ps1            # builds and installs on the Fire TV (add -Ip x.x.x.x, or -NoInstall)
+```
+Or sideload `installers\Librimmich-FireTV.apk`. First sign-in: type the server and API key in the app, or without typing on the remote:
+`adb shell am start -n com.enthu.librimmich/.MainActivity --es server http://host:2283 --es key API_KEY`.
+The build copies `renderer/` and patches it (`firetv/prepare-www.ps1`), so desktop changes show up in the TV app on the next build. `firetv/tools/MockImmich.java` is a fake server for trying the app without a library.

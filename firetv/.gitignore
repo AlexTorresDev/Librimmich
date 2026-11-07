@@ -1,0 +1,7 @@
+build/
+.gradle/
+.idea/
+*.apk
+local.properties
+app/src/main/assets/www/
+.cache/
