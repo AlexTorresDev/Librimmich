@@ -131,9 +131,10 @@ class FolderPlayer {
   }
 }
 
-export async function createMusic() {
+export async function createMusic(custom = null) {
   let tracks = [];
-  try { tracks = await window.bridge.listMusic(); } catch { /* ignore */ }
+  if (custom?.length) tracks = custom; // audio the user chose for this slideshow
+  else try { tracks = await window.bridge.listMusic(); } catch { /* ignore */ }
   if (tracks.length) {
     const p = new FolderPlayer(tracks);
     p.kind = 'folder';
@@ -152,6 +153,17 @@ export function createCapturedAmbient() {
   a.duck.disconnect();
   a.duck.connect(dest);
   return { ambient: a, stream: dest.stream };
+}
+
+// The user's own audio files, routed into a MediaStream so they can be recorded into an exported video.
+export function createCapturedTracks(tracks) {
+  const ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
+  const a = new Audio(); a.crossOrigin = 'anonymous';
+  ctx.createMediaElementSource(a).connect(dest);
+  let i = 0;
+  const load = () => { a.src = tracks[i % tracks.length].url; a.play().catch(() => {}); };
+  a.addEventListener('ended', () => { i++; load(); });
+  return { ambient: { start() { ctx.resume(); load(); }, stop() { a.pause(); a.removeAttribute('src'); ctx.close().catch(() => {}); } }, stream: dest.stream };
 }
 
 // Ambient pad for the video creator: to the speakers for preview, or into a given audio node (a recording mix) for export.

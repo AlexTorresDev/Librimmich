@@ -653,3 +653,8 @@ button, input, select { font: inherit; color: inherit; }
 .vc-timeline-hint { color: var(--muted); }
 .pe-sub.sm { font-size: 11px; text-transform: none; letter-spacing: 0; }
 .vc-canvas { cursor: default; }
+/* portrait slideshows: a centred 9:16 frame */
+.slideshow.ss-portrait .ss-layer { left: max(0px, calc((100vw - 56.25vh) / 2)); right: max(0px, calc((100vw - 56.25vh) / 2)); }
+.slideshow.ss-portrait .ss-title, .slideshow.ss-portrait .ss-caption { max-width: 56.25vh; }
+.cr-music-name { color: var(--muted); font-size: 13px; }
+.vc-shape button { padding: 6px 12px; font-size: 12.5px; }

@@ -412,12 +412,15 @@ export async function videoCreatorView(el) {
   const timeline = h('div', { class: 'vc-tl2' });
   const inspector = h('div', { class: 'vc-insp' });
   const nameInp = h('input', { class: 'vc-name', value: project.name, placeholder: 'Project name', oninput: (e) => { project.name = e.target.value; saveDraft(); } });
-  const aspectSel = h('select', { class: 'sel', title: 'Video shape: 9:16 for Reels and Stories', onchange: (e) => { project.aspect = e.target.value; rebuildEngine(); saveDraft(); } }, Object.keys(ASPECTS).map((a) => h('option', { value: a, selected: a === project.aspect }, a === '9:16' ? '9:16 · Reels' : a === '1:1' ? '1:1 · Square' : a === '4:5' ? '4:5 · Portrait' : '16:9 · Wide')));
+  const aspectSel = h('select', { class: 'sel', title: 'Video shape: 9:16 for Reels and Stories', onchange: (e) => { project.aspect = e.target.value; drawShape(); rebuildEngine(); saveDraft(); } }, Object.keys(ASPECTS).map((a) => h('option', { value: a, selected: a === project.aspect }, a === '9:16' ? '9:16 · Reels' : a === '1:1' ? '1:1 · Square' : a === '4:5' ? '4:5 · Portrait' : '16:9 · Wide')));
+  const shapeBtns = h('div', { class: 'seg vc-shape' });
+  const drawShape = () => shapeBtns.replaceChildren(...[['16:9', '▭ Landscape'], ['9:16', '▯ Portrait']].map(([a, l]) => h('button', { type: 'button', class: project.aspect === a ? 'on' : '', title: a === '9:16' ? 'Tall video for Reels and Stories' : 'Wide video', onclick: () => { project.aspect = a; aspectSel.value = a; drawShape(); rebuildEngine(); saveDraft(); } }, l)));
   const lenLbl = h('span', { class: 'vc-len' });
   const exportBtn = h('button', { class: 'btn primary', onclick: () => openExport() }, 'Export video');
 
+  drawShape();
   root.append(
-    h('div', { class: 'vc-top' }, nameInp, aspectSel, lenLbl,
+    h('div', { class: 'vc-top' }, nameInp, shapeBtns, aspectSel, lenLbl,
       h('button', { class: 'btn', onclick: () => { if (!project.clips.length || confirm('Clear the whole project?')) { stop(); project = newProject(); project.name = nameInp.value; sk = sid = null; curT = 0; rebuildEngine(); saveDraft(); } } }, 'New'),
       exportBtn),
     h('div', { class: 'vc-main' },
@@ -430,7 +433,7 @@ export async function videoCreatorView(el) {
   let eng = null;
   const previewSize = () => { const [w, h2] = ASPECTS[project.aspect]; const k = 960 / Math.max(w, h2); return [Math.round(w * k), Math.round(h2 * k)]; };
   async function rebuildEngine() {
-    eng?.dispose();
+    eng?.dispose(); aspectSel.value = project.aspect; drawShape();
     const [w, h2] = previewSize(); canvas.width = w; canvas.height = h2;
     stageBox.style.aspectRatio = `${w} / ${h2}`;
     eng = new Engine(canvas, project); eng.guides = { text: sk === 'text' ? sid : null };
