@@ -485,6 +485,23 @@ app.whenReady().then(() => {
     return dest;
   });
   ipcMain.handle('app:version', () => app.getVersion());
+  // Upload an edited photo / finished video to Immich as a new asset (the original is never touched).
+  ipcMain.handle('asset:upload', async (_e, { name, data, mime, createdAt }) => {
+    const form = new FormData();
+    form.append('deviceAssetId', `librimmich-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    form.append('deviceId', 'librimmich');
+    form.append('fileCreatedAt', new Date(createdAt || Date.now()).toISOString());
+    form.append('fileModifiedAt', new Date().toISOString());
+    form.append('assetData', new Blob([Buffer.from(data)], { type: mime || 'application/octet-stream' }), name);
+    const res = await net.fetch(base() + '/api/assets', { method: 'POST', headers: { 'x-api-key': settings.apiKey, Accept: 'application/json' }, body: form });
+    if (!res.ok) {
+      let msg = '';
+      try { msg = (await res.json()).message || ''; } catch { /* no body */ }
+      throw new Error(`${res.status} ${msg || res.statusText}`);
+    }
+    bustAt = Date.now(); // the library changed: saved lists are out of date
+    return res.json();
+  });
   // Full screen for the whole window; pass true/false to force it, nothing to toggle.
   ipcMain.handle('window:fullscreen', (e, want) => {
     const win = BrowserWindow.fromWebContents(e.sender);

@@ -29,6 +29,7 @@ export function openViewer(list, index) {
   let liveOn = livePref();
   let liveVid = null, liveStartedFor = null;
   const liveBtn = h('button', { class: 'v-live', style: { display: 'none' }, onclick: () => toggleLive() });
+  const editBtn = h('button', { class: 'icon-btn', title: 'Edit this photo', html: icon('edit'), onclick: () => { const a = list[i]; close(); location.hash = `#/studio/photo/${a.id}`; } });
   const dlBtn = h('button', { class: 'icon-btn v-dl', title: 'Download original (D)', html: icon('download'), onclick: () => download() });
   const el = h('div', { class: 'viewer' + (showInfo ? ' with-info' : '') },
     h('div', { class: 'v-top' },
@@ -39,6 +40,7 @@ export function openViewer(list, index) {
       h('div', { class: 'v-actions' },
         zoomLabel,
         liveBtn,
+        editBtn,
         dlBtn,
         h('button', { class: 'icon-btn', title: 'Shuffle slideshow', html: icon('shuffle'), onclick: () => { close(); startSlideshow({ title: 'Slideshow', assets: list }); } }),
         h('button', { class: 'icon-btn', title: 'Full screen (F)', html: icon('expand'), onclick: () => window.bridge.setFullscreen() }),
@@ -203,6 +205,7 @@ export function openViewer(list, index) {
     for (const n of [list[i + 1], list[i - 1]]) if (n && !isVideo(n)) new Image().src = thumbUrl(n.id, 'preview');
     renderInfo(a);
     syncLive(a);
+    editBtn.style.display = isVideo(a) ? 'none' : '';
     // always pull full detail (people, exact coordinates) for the info panel
     assetDetail(a.id).then((d) => { Object.assign(a, d); if (list[i] === a) { renderInfo(a); syncLive(a); } }).catch(() => {});
   }
