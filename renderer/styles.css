@@ -585,3 +585,27 @@ button, input, select { font: inherit; color: inherit; }
 .vc-cd { position: absolute; right: 6px; bottom: 5px; padding: 1px 7px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 600; }
 .vc-ck { position: absolute; left: 6px; top: 6px; color: #fff; filter: drop-shadow(0 1px 2px #000); } .vc-cc { position: absolute; left: 6px; bottom: 5px; font-size: 11px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; }
 .vc-add { flex: none; width: 98px; height: 84px; border-radius: 12px; border: 2px dashed var(--line); background: none; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; } .vc-add b { font-size: 24px; line-height: 1; font-weight: 400; } .vc-add:hover { color: var(--accent); border-color: var(--accent); }
+
+/* photo editor: annotation layers */
+.pe-inklayer, .pe-boxlayer { position: absolute; inset: 0; pointer-events: none; touch-action: none; } .pe-inklayer { cursor: crosshair; } .pe-boxlayer { cursor: crosshair; }
+.pe-b { position: absolute; border: 1.5px dashed rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.55); cursor: move; } .pe-b.on { border-style: solid; border-color: var(--accent); }
+.pe-b .hd { position: absolute; width: 14px; height: 14px; margin: -7px; background: #fff; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.pe-b .nw { left: 0; top: 0; cursor: nwse-resize; } .pe-b .n { left: 50%; top: 0; cursor: ns-resize; } .pe-b .ne { left: 100%; top: 0; cursor: nesw-resize; } .pe-b .e { left: 100%; top: 50%; cursor: ew-resize; }
+.pe-b .se { left: 100%; top: 100%; cursor: nwse-resize; } .pe-b .s { left: 50%; top: 100%; cursor: ns-resize; } .pe-b .sw { left: 0; top: 100%; cursor: nesw-resize; } .pe-b .w { left: 0; top: 50%; cursor: ew-resize; }
+.pe-emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; } .pe-emojis .em { font-size: 22px; line-height: 1; padding: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; } .pe-emojis .em.on { border-color: var(--accent); background: var(--active); }
+.pe-tabs { flex-wrap: wrap; } .pe-tabs button { padding: 6px 8px; font-size: 12px; flex: 1 1 22%; }
+/* picker: stop tiles collapsing into thin strips */
+.pk-grid { grid-auto-rows: max-content; }
+.pk-tile { aspect-ratio: auto; } .pk-tile::before { content: ''; display: block; padding-top: 100%; }
+.pk-tile img { position: absolute; inset: 0; }
+/* video creator: music lane */
+.vc-mlane { margin: 8px 0 0; padding: 8px 10px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raise); }
+.vc-mhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; } .vc-mhead .btn { padding: 4px 10px; font-size: 12px; }
+.vc-mfade { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); min-width: 110px; } .vc-mfade span { display: flex; justify-content: space-between; } .vc-mfade b { color: var(--fg); }
+.vc-mtrack { position: relative; height: 44px; border-radius: 8px; background: rgba(127,127,127,.14); cursor: pointer; touch-action: none; user-select: none; }
+.vc-mseg { position: absolute; top: 3px; bottom: 3px; border-radius: 7px; background: linear-gradient(180deg, #4aa3ff, #2f6fd6); overflow: hidden; cursor: grab; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.vc-mseg.on { outline: 2px solid #fff; outline-offset: -2px; }
+.vc-mseg .ml { position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); font-size: 11px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.vc-mseg .fi, .vc-mseg .fo { position: absolute; top: 0; bottom: 0; pointer-events: none; } .vc-mseg .fi { left: 0; background: linear-gradient(90deg, rgba(0,0,0,.55), transparent); } .vc-mseg .fo { right: 0; background: linear-gradient(270deg, rgba(0,0,0,.55), transparent); }
+.vc-mseg .hd { position: absolute; top: 0; bottom: 0; width: 10px; background: rgba(255,255,255,.35); cursor: ew-resize; } .vc-mseg .hd.l { left: 0; } .vc-mseg .hd.r { right: 0; }
+.vc-mph { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #ff453a; pointer-events: none; }

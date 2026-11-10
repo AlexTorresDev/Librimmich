@@ -224,19 +224,36 @@ class Engine {
 
   // ---- music ----
   musicStart() {
-    const p = this.p; this.musicStop();
+    const p = this.p; this.musicStop(); this.mCur = null;
     if (p.music === 'ambient') {
       this.ambient = this.audio ? createAmbient(this.audio.ctx, this.audio.dest) : createAmbient();
-      this.ambient.duck.gain.value = p.musicVol; this.ambient.start();
+      this.ambient.duck.gain.value = 0; this.ambient.start();
     } else if (p.music === 'file' && p.musicUrl) {
-      const a = new Audio(p.musicUrl); a.loop = true; a.crossOrigin = 'anonymous'; this.musicEl = a;
-      if (this.audio) { const src = this.audio.ctx.createMediaElementSource(a); const g = this.audio.ctx.createGain(); g.gain.value = p.musicVol; src.connect(g).connect(this.audio.dest); } else a.volume = p.musicVol;
-      a.play().catch(() => {});
+      const a = new Audio(p.musicUrl); a.loop = true; a.crossOrigin = 'anonymous'; this.musicEl = a; this.mGain = null;
+      if (this.audio) { const src = this.audio.ctx.createMediaElementSource(a); const g = this.audio.ctx.createGain(); g.gain.value = 0; src.connect(g).connect(this.audio.dest); this.mGain = g; } else a.volume = 0;
+    }
+  }
+  /** Music follows the timeline: each music segment plays its own slice of the track, with fades. */
+  musicSync(t) {
+    const p = this.p; if (p.music === 'none') return;
+    const seg = musicSegments(p, this.total).find((s) => t >= s.start && t < s.end);
+    let env = 0;
+    if (seg) env = Math.max(0, Math.min(1, seg.fi > 0 ? (t - seg.start) / seg.fi : 1, seg.fo > 0 ? (seg.end - t) / seg.fo : 1)) * p.musicVol;
+    if (this.ambient) this.ambient.duck.gain.value = env;
+    const a = this.musicEl;
+    if (a) {
+      if (this.mGain) this.mGain.gain.value = env; else a.volume = Math.max(0, Math.min(1, env));
+      if (!seg) { if (!a.paused) a.pause(); this.mCur = null; }
+      else {
+        const want = seg.off + (t - seg.start);
+        if (this.mCur !== seg.id) { this.mCur = seg.id; try { a.currentTime = a.duration ? want % a.duration : want; } catch { /* not seekable yet */ } }
+        if (a.paused) a.play().catch(() => {});
+      }
     }
   }
   musicStop() {
     if (this.ambient) { this.ambient.stop(); this.ambient = null; }
-    if (this.musicEl) { this.musicEl.pause(); this.musicEl.removeAttribute('src'); this.musicEl.load(); this.musicEl = null; }
+    if (this.musicEl) { this.musicEl.pause(); this.musicEl.removeAttribute('src'); this.musicEl.load(); this.musicEl = null; this.mGain = null; }
   }
 
   // ---- transport ----
@@ -248,7 +265,7 @@ class Engine {
       if (!this.playing) return;
       const t = (performance.now() - this.wall) / 1000;
       if (t >= this.total) { this.draw(Math.max(0, this.total - 0.001)); this.pause(); onEnd?.(); return; }
-      this.syncMedia(t); this.draw(t); onTick?.(t);
+      this.syncMedia(t); this.musicSync(t); this.draw(t); onTick?.(t);
       this.raf = requestAnimationFrame(loop);
     };
     loop();
@@ -283,6 +300,12 @@ class Engine {
     this.draw(t);
   }
   dispose() { this.stopLoop(); this.musicStop(); this.items.forEach((it) => { this.release(it); it.bmp?.close?.(); }); this.items.clear(); }
+}
+
+/** The music track as segments on the video's timeline (seconds). Default: one segment spanning the whole video. */
+export function musicSegments(p, total) {
+  const a = p.mSegs ? p.mSegs : [{ id: 'm0', start: 0, end: null, off: 0, fi: 1, fo: 2 }]; // an empty list means "no music anywhere"
+  return a.map((s) => ({ ...s, end: Math.min(total, s.end ?? total) })).filter((s) => s.end - s.start > 0.05).sort((x, y) => x.start - y.start);
 }
 
 // ======================= export =======================
@@ -340,6 +363,7 @@ export async function videoCreatorView(el) {
   project.clips.forEach((c) => { if (!c.id) c.id = newId(); });
 
   let selected = project.clips[0]?.id || null;
+  let lanePh = null, mSel = null;
   let curT = 0, playing = false, dead = false;
   const thumbs = new Map(); // clip id -> poster data URL (local video files)
 
@@ -352,6 +376,7 @@ export async function videoCreatorView(el) {
   const timeLbl = h('span', { class: 'vc-time' }, '0:00 / 0:00');
   const scrub = h('input', { type: 'range', class: 'vc-scrub', min: 0, max: 1000, value: 0 });
   const timeline = h('div', { class: 'vc-tl' });
+  const lane = h('div', { class: 'vc-mlane' });
   const inspector = h('div', { class: 'vc-insp' });
   const nameInp = h('input', { class: 'vc-name', value: project.name, placeholder: 'Project name', oninput: (e) => { project.name = e.target.value; saveDraft(); } });
   const aspectSel = h('select', { class: 'sel', onchange: (e) => { project.aspect = e.target.value; rebuildEngine(); saveDraft(); } }, Object.keys(ASPECTS).map((a) => h('option', { value: a, selected: a === project.aspect }, a)));
@@ -366,7 +391,7 @@ export async function videoCreatorView(el) {
       h('div', { class: 'vc-previewcol' }, stageBox,
         h('div', { class: 'vc-transport' }, playBtn, timeLbl, scrub)),
       inspector),
-    timeline);
+    timeline, lane);
 
   // ---------- engine ----------
   let eng = null;
@@ -394,6 +419,7 @@ export async function videoCreatorView(el) {
     scrub.value = total ? Math.round((curT / total) * 1000) : 0;
     lenLbl.textContent = project.clips.length ? `${plural(project.clips.length, 'clip')} · ${fmtDuration(total)}` : '';
     playBtn.innerHTML = icon(playing ? 'pause' : 'play', 22);
+    if (lanePh) lanePh.style.left = `${total ? (curT / total) * 100 : 0}%`;
   }
   function togglePlay() { playing ? stop() : play(); }
   function play() {
@@ -478,6 +504,77 @@ export async function videoCreatorView(el) {
     timeline.append(
       h('button', { class: 'vc-add', onclick: async () => { const r = await pickAssets({ title: 'Add photos and videos', multiple: true }); if (r) addAssets(r); } }, h('b', {}, '+'), h('span', {}, 'From Immich')),
       h('label', { class: 'vc-add' }, fileInp, h('b', {}, '+'), h('span', {}, 'From this PC')));
+    drawLane();
+  }
+
+  // ---------- music lane: trim, move, split and fade the soundtrack against the whole video ----------
+  const ensureSegs = () => {
+    if (!project.mSegs) project.mSegs = [{ id: 'm0', start: 0, end: null, off: 0, fi: 1, fo: 2 }];
+    project.mSegs.forEach((s) => { if (s.end == null) s.end = eng.total; });
+    return project.mSegs;
+  };
+  function drawLane() {
+    lane.replaceChildren(); lanePh = null;
+    if (project.music === 'none' || !project.clips.length || !eng?.total) { lane.style.display = 'none'; return; }
+    lane.style.display = '';
+    const total = eng.total, segs = musicSegments(project, total);
+    if (mSel && !segs.some((s) => s.id === mSel)) mSel = null;
+    const cur = segs.find((s) => s.id === mSel);
+    const track = h('div', { class: 'vc-mtrack' });
+    const pct = (v) => `${(v / total) * 100}%`;
+    for (const s of segs) {
+      const len = s.end - s.start;
+      track.append(h('div', { class: `vc-mseg${s.id === mSel ? ' on' : ''}`, 'data-id': s.id, style: { left: pct(s.start), width: pct(len) } },
+        h('i', { class: 'fi', style: { width: `${Math.min(100, (s.fi / len) * 100)}%` } }), h('i', { class: 'fo', style: { width: `${Math.min(100, (s.fo / len) * 100)}%` } }),
+        h('span', { class: 'ml' }, project.music === 'file' ? (project.musicName || 'Music') : 'Ambient'),
+        h('i', { class: 'hd l', 'data-m': 'l' }), h('i', { class: 'hd r', 'data-m': 'r' })));
+    }
+    lanePh = h('div', { class: 'vc-mph', style: { left: pct(curT) } }); track.append(lanePh);
+    track.addEventListener('pointerdown', (ev) => {
+      const segEl = ev.target.closest('.vc-mseg');
+      if (!segEl) { const r = track.getBoundingClientRect(); if (playing) stop(); curT = Math.max(0, Math.min(total, ((ev.clientX - r.left) / r.width) * total)); updateTime(); eng.seek(curT); mSel = null; drawLane(); return; }
+      segDrag(ev, segEl.dataset.id, ev.target.dataset.m || 'move', track, total);
+    });
+    const fadeRow = (label, key) => h('label', { class: 'vc-mfade' }, h('span', {}, label, h('b', {}, cur ? `${cur[key].toFixed(1)}s` : '–')),
+      (() => {
+        const inp = h('input', { type: 'range', min: 0, max: 8, step: 0.5, value: cur ? cur[key] : 0, disabled: !cur });
+        inp.addEventListener('input', () => { const raw = ensureSegs().find((x) => x.id === mSel); if (raw) { raw[key] = Number(inp.value); inp.parentNode.querySelector('b').textContent = `${raw[key].toFixed(1)}s`; } });
+        inp.addEventListener('change', () => { saveDraft(); drawLane(); });
+        return inp;
+      })());
+    const splitHere = () => {
+      const s = segs.find((x) => curT > x.start + 0.3 && curT < x.end - 0.3);
+      if (!s) { toast('Move the playhead inside a music block first.'); return; }
+      const raw = ensureSegs(), r = raw.find((x) => x.id === s.id), nid = newId();
+      raw.push({ id: nid, start: curT, end: r.end, off: r.off + (curT - r.start), fi: 0, fo: r.fo });
+      r.end = curT; r.fo = 0; mSel = nid; saveDraft(); drawLane();
+    };
+    lane.append(
+      h('div', { class: 'vc-mhead' }, h('b', {}, '♪ Music'),
+        h('button', { class: 'btn', title: 'Cut the music in two at the playhead', onclick: splitHere }, 'Split at playhead'),
+        h('button', { class: 'btn', disabled: !cur, onclick: () => { project.mSegs = ensureSegs().filter((x) => x.id !== mSel); mSel = null; saveDraft(); drawLane(); } }, 'Delete block'),
+        h('button', { class: 'btn', onclick: () => { delete project.mSegs; mSel = null; saveDraft(); drawLane(); } }, 'Reset'),
+        fadeRow('Fade in', 'fi'), fadeRow('Fade out', 'fo')),
+      track,
+      h('p', { class: 'pe-hint' }, 'Drag a block to move it, drag its edges to trim, click it to set its fades. Click empty space to move the playhead; Split cuts at the playhead.'));
+  }
+  function segDrag(ev, id, mode, track, total) {
+    ev.preventDefault(); mSel = id;
+    const segs = ensureSegs(), s = segs.find((x) => x.id === id); if (!s) return;
+    const o = { ...s }, W = track.getBoundingClientRect().width, x0 = ev.clientX, min = 0.5;
+    const others = segs.filter((x) => x !== s);
+    const prevEnd = Math.max(0, ...others.filter((x) => x.end <= o.start + 0.001).map((x) => x.end));
+    const nextStart = Math.min(total, ...others.filter((x) => x.start >= o.end - 0.001).map((x) => x.start));
+    const move = (e) => {
+      const d = ((e.clientX - x0) / W) * total;
+      if (mode === 'l') { const ns = Math.min(o.end - min, Math.max(prevEnd, o.start - o.off, o.start + d)); s.start = ns; s.off = o.off + (ns - o.start); }
+      else if (mode === 'r') s.end = Math.max(o.start + min, Math.min(nextStart, o.end + d));
+      else { const len = o.end - o.start, ns = Math.min(nextStart - len, Math.max(prevEnd, o.start + d)); s.start = ns; s.end = ns + len; }
+      drawLane();
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); if (s.end >= total - 0.05) s.end = null; saveDraft(); drawLane(); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    drawLane();
   }
 
   // ---------- inspector ----------
