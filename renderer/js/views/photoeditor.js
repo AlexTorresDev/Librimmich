@@ -21,7 +21,7 @@ export const FILTERS = {
 export const defaultEdit = () => ({
   rot: 0, flipH: false, flipV: false, angle: 0, crop: null,
   adj: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
-  filter: 'none', texts: [],
+  filter: 'none', texts: [], ink: [], boxes: [],
 });
 
 const cssFilter = (e) => {
@@ -101,9 +101,66 @@ export function renderEdit(src, e, maxOut, { noCrop = false } = {}) {
   ctx.drawImage(c2, sx, sy, sw, sh, 0, 0, ow, oh);
   ctx.filter = 'none';
   overlays(ctx, ow, oh, e);
+  applyRedact(ctx, out, ow, oh, e.boxes || []);
+  drawInk(ctx, ow, oh, e.ink || []);
+  drawBoxes(ctx, ow, oh, e.boxes || []);
   drawTexts(ctx, ow, oh, e.texts);
   return out;
 }
+
+// ----- annotations (all coordinates are normalised to the finished, cropped picture) -----
+function strokePath(ctx, pts, ow, oh) {
+  if (pts.length === 1) { ctx.beginPath(); ctx.arc(pts[0][0] * ow, pts[0][1] * oh, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill(); return; }
+  ctx.beginPath(); ctx.moveTo(pts[0][0] * ow, pts[0][1] * oh);
+  for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(pts[i][0] * ow, pts[i][1] * oh, ((pts[i][0] + pts[i + 1][0]) / 2) * ow, ((pts[i][1] + pts[i + 1][1]) / 2) * oh);
+  const l = pts[pts.length - 1]; ctx.lineTo(l[0] * ow, l[1] * oh); ctx.stroke();
+}
+function drawInk(ctx, ow, oh, ink) {
+  for (const s of ink) {
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.globalAlpha = s.alpha;
+    ctx.lineWidth = Math.max(1, s.size * Math.min(ow, oh)); strokePath(ctx, s.pts, ow, oh); ctx.restore();
+  }
+}
+function drawBoxes(ctx, ow, oh, boxes) {
+  for (const b of boxes) {
+    if (b.type === 'blur' || b.type === 'pixel') continue;
+    const x = b.x * ow, y = b.y * oh, w = b.w * ow, hh = b.h * oh;
+    ctx.save(); ctx.lineWidth = Math.max(1, b.width * Math.min(ow, oh)); ctx.strokeStyle = b.color; ctx.fillStyle = b.color; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (b.type === 'rect') { if (b.fill) { ctx.globalAlpha = 0.35; ctx.fillRect(x, y, w, hh); ctx.globalAlpha = 1; } ctx.strokeRect(x, y, w, hh); }
+    else if (b.type === 'ellipse') { ctx.beginPath(); ctx.ellipse(x + w / 2, y + hh / 2, Math.max(1, w / 2), Math.max(1, hh / 2), 0, 0, Math.PI * 2); if (b.fill) { ctx.globalAlpha = 0.35; ctx.fill(); ctx.globalAlpha = 1; } ctx.stroke(); }
+    else if (b.type === 'arrow') {
+      const x1 = b.flipH ? x + w : x, x2 = b.flipH ? x : x + w, y1 = b.flipV ? y + hh : y, y2 = b.flipV ? y : y + hh;
+      const ang = Math.atan2(y2 - y1, x2 - x1), head = Math.max(ctx.lineWidth * 4, 10);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - Math.cos(ang) * head * 0.6, y2 - Math.sin(ang) * head * 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - head * Math.cos(ang - 0.45), y2 - head * Math.sin(ang - 0.45)); ctx.lineTo(x2 - head * Math.cos(ang + 0.45), y2 - head * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+    } else if (b.type === 'emoji') {
+      ctx.font = `${Math.max(8, Math.min(w, hh) * 0.82)}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(b.emoji, x + w / 2, y + hh / 2 + hh * 0.04);
+    }
+    ctx.restore();
+  }
+}
+// Blur / pixelate regions: work from a snapshot so the edges of a blur sample the real surroundings.
+function applyRedact(ctx, out, ow, oh, boxes) {
+  const regs = boxes.filter((b) => b.type === 'blur' || b.type === 'pixel');
+  if (!regs.length) return;
+  const snap = document.createElement('canvas'); snap.width = ow; snap.height = oh; snap.getContext('2d').drawImage(out, 0, 0);
+  for (const b of regs) {
+    const x = b.x * ow, y = b.y * oh, w = Math.max(1, b.w * ow), hh = Math.max(1, b.h * oh);
+    ctx.save(); ctx.beginPath();
+    if (b.oval) ctx.ellipse(x + w / 2, y + hh / 2, w / 2, hh / 2, 0, 0, Math.PI * 2); else ctx.rect(x, y, w, hh);
+    ctx.clip();
+    if (b.type === 'blur') { ctx.filter = `blur(${Math.max(1, b.amount * 0.04 * Math.min(ow, oh))}px)`; ctx.drawImage(snap, 0, 0); ctx.filter = 'none'; }
+    else {
+      const block = Math.max(3, Math.round(b.amount * 0.07 * Math.min(ow, oh)));
+      const tw = Math.max(1, Math.ceil(w / block)), th = Math.max(1, Math.ceil(hh / block));
+      const t = document.createElement('canvas'); t.width = tw; t.height = th; t.getContext('2d').drawImage(snap, x, y, w, hh, 0, 0, tw, th);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(t, 0, 0, tw, th, x, y, tw * block, th * block);
+    }
+    ctx.restore();
+  }
+}
+const EMOJIS = ['⭐', '❤️', '😀', '😂', '😍', '😎', '🔥', '👍', '🎉', '✨', '💯', '📍', '🌈', '☀️', '🌙', '🎈', '🎂', '🌸', '🐶', '🐱', '⚽', '🏖️', '✈️', '🍕'];
 
 const ASPECTS = [['Free', null], ['Original', 'orig'], ['1:1', 1], ['4:3', 4 / 3], ['3:2', 3 / 2], ['16:9', 16 / 9], ['3:4', 3 / 4], ['2:3', 2 / 3], ['9:16', 9 / 16]];
 const FONTS = ['Segoe UI', 'Georgia', 'Impact', 'Courier New', 'Comic Sans MS', 'Brush Script MT'];
@@ -188,6 +245,7 @@ function editor(root, img) {
     if (n < 0 || n >= hist.length) return;
     hi = n; edit = JSON.parse(hist[hi]);
     selText = edit.texts.find((t) => t.id === selText?.id) || null;
+    selBox = (edit.boxes || []).find((b) => b.id === selBox?.id) || null;
     syncUi(); schedule(); paintHistory();
   }
   const paintHistory = () => { undoBtn.disabled = hi <= 0; redoBtn.disabled = hi >= hist.length - 1; };
@@ -196,7 +254,9 @@ function editor(root, img) {
   const canvas = document.createElement('canvas'); canvas.className = 'pe-canvas';
   const cropBox = h('div', { class: 'pe-crop' }, ...['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((d) => h('i', { class: `hd ${d}`, 'data-h': d })));
   const textLayer = h('div', { class: 'pe-textlayer' });
-  const wrap = h('div', { class: 'pe-wrap' }, canvas, cropBox, textLayer);
+  const inkLayer = h('div', { class: 'pe-inklayer' });
+  const boxLayer = h('div', { class: 'pe-boxlayer' });
+  const wrap = h('div', { class: 'pe-wrap' }, canvas, cropBox, inkLayer, boxLayer, textLayer);
   const info = h('div', { class: 'pe-info' });
   const stage = h('div', { class: 'pe-stage' }, wrap, info);
 
@@ -214,7 +274,7 @@ function editor(root, img) {
     const { W, H } = baseSize(full, edit);
     const cr = edit.crop || { w: 1, h: 1 };
     info.textContent = `${Math.round(cr.w * W)} × ${Math.round(cr.h * H)} px${comparing ? ' · showing original' : ''}`;
-    paintTexts();
+    paintTexts(); paintBoxes(); updateLayers();
   }
 
   // ---------- crop ----------
@@ -304,15 +364,126 @@ function editor(root, img) {
   const endText = () => { if (dragT) { dragT = null; commit(); } };
   textLayer.addEventListener('pointerup', endText); textLayer.addEventListener('pointercancel', endText);
 
+  // ---------- draw / blur / shapes ----------
+  const tool = { inkTool: 'pen', inkColor: '#ff3b30', inkSize: 0.008, redact: 'blur', oval: false, amount: 0.5, shape: 'rect', color: '#ff3b30', width: 0.008, fill: false, emoji: '⭐' };
+  let selBox = null;
+  const rel = (ev) => { const r = canvas.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]; };
+  const c01 = (v) => Math.min(1, Math.max(0, v));
+  function updateLayers() {
+    const idle = comparing;
+    inkLayer.style.pointerEvents = tab === 'draw' && !idle ? 'auto' : 'none';
+    cropBox.style.pointerEvents = tab === 'crop' ? 'auto' : 'none';
+  }
+
+  // pen / highlighter / eraser
+  let stroke = null;
+  const eraseAt = (x, y) => { const n = edit.ink.length; edit.ink = edit.ink.filter((s) => !s.pts.some((q) => Math.hypot(q[0] - x, q[1] - y) < 0.025)); if (edit.ink.length !== n) schedule(); };
+  inkLayer.addEventListener('pointerdown', (ev) => {
+    const [x, y] = rel(ev);
+    try { inkLayer.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
+    if (tool.inkTool === 'eraser') { stroke = { erase: true }; eraseAt(x, y); return; }
+    const hl = tool.inkTool === 'highlighter';
+    stroke = { id: `s${Date.now()}`, color: tool.inkColor, size: tool.inkSize * (hl ? 3 : 1), alpha: hl ? 0.35 : 1, pts: [[c01(x), c01(y)]] };
+    edit.ink.push(stroke); schedule();
+  });
+  inkLayer.addEventListener('pointermove', (ev) => {
+    if (!stroke) return;
+    const [x, y] = rel(ev);
+    if (stroke.erase) { eraseAt(x, y); return; }
+    const l = stroke.pts[stroke.pts.length - 1];
+    if (Math.hypot(x - l[0], y - l[1]) < 0.002) return;
+    stroke.pts.push([c01(x), c01(y)]); schedule();
+  });
+  const endInk = () => { if (stroke) { stroke = null; commit(); } };
+  inkLayer.addEventListener('pointerup', endInk); inkLayer.addEventListener('pointercancel', endInk);
+
+  // blur / pixelate regions, shapes, arrows and stickers share one box editor (move, resize, create by dragging)
+  const kindsFor = () => (tab === 'redact' ? ['blur', 'pixel'] : ['rect', 'ellipse', 'arrow', 'emoji']);
+  function paintBoxes() {
+    boxLayer.replaceChildren();
+    const active = (tab === 'redact' || tab === 'shapes') && !comparing;
+    boxLayer.style.pointerEvents = active ? 'auto' : 'none';
+    if (!active) return;
+    for (const b of edit.boxes) {
+      if (!kindsFor().includes(b.type)) continue;
+      const on = selBox?.id === b.id;
+      boxLayer.append(h('div', { class: `pe-b${on ? ' on' : ''}`, 'data-id': b.id, style: { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` } },
+        ...(on ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((d) => h('i', { class: `hd ${d}`, 'data-h': d })) : [])));
+    }
+  }
+  let boxDrag = null;
+  boxLayer.addEventListener('pointerdown', (ev) => {
+    const boxEl = ev.target.closest('.pe-b'), hd = ev.target.dataset?.h;
+    const [x, y] = rel(ev);
+    try { boxLayer.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
+    if (boxEl) {
+      selBox = edit.boxes.find((b) => b.id === boxEl.dataset.id);
+      boxDrag = { mode: hd || 'move', sx: x, sy: y, o: { ...selBox } };
+      drawBody(); paintBoxes(); return;
+    }
+    const type = tab === 'redact' ? tool.redact : tool.shape;
+    const b = { id: `b${Date.now()}`, type, x: c01(x), y: c01(y), w: 0, h: 0, color: tool.color, width: tool.width, fill: tool.fill, amount: tool.amount, oval: tool.oval, emoji: tool.emoji, flipH: false, flipV: false };
+    edit.boxes.push(b); selBox = b;
+    boxDrag = { mode: 'create', sx: x, sy: y, o: { ...b } };
+    paintBoxes(); schedule();
+  });
+  boxLayer.addEventListener('pointermove', (ev) => {
+    if (!boxDrag || !selBox) return;
+    const [x, y] = rel(ev), d = boxDrag, o = d.o, dx = x - d.sx, dy = y - d.sy;
+    if (d.mode === 'create') {
+      selBox.x = c01(Math.min(d.sx, x)); selBox.y = c01(Math.min(d.sy, y));
+      selBox.w = Math.min(1 - selBox.x, Math.abs(x - d.sx)); selBox.h = Math.min(1 - selBox.y, Math.abs(y - d.sy));
+      selBox.flipH = x < d.sx; selBox.flipV = y < d.sy;
+    } else if (d.mode === 'move') {
+      selBox.x = Math.min(1 - o.w, Math.max(0, o.x + dx)); selBox.y = Math.min(1 - o.h, Math.max(0, o.y + dy));
+    } else {
+      let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+      if (d.mode.includes('w')) x0 = Math.min(x1 - 0.01, Math.max(0, o.x + dx));
+      if (d.mode.includes('e')) x1 = Math.max(x0 + 0.01, Math.min(1, o.x + o.w + dx));
+      if (d.mode.includes('n')) y0 = Math.min(y1 - 0.01, Math.max(0, o.y + dy));
+      if (d.mode.includes('s')) y1 = Math.max(y0 + 0.01, Math.min(1, o.y + o.h + dy));
+      Object.assign(selBox, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    paintBoxes(); schedule();
+  });
+  const endBox = () => {
+    if (!boxDrag) return;
+    const d = boxDrag; boxDrag = null;
+    if (d.mode === 'create' && selBox.w < 0.012 && selBox.h < 0.012) {
+      if (selBox.type === 'emoji') { // a click places a sticker of a sensible size
+        const w = 0.16, hgt = w * (canvas.width / canvas.height);
+        Object.assign(selBox, { x: c01(selBox.x - w / 2), y: c01(selBox.y - hgt / 2), w, h: Math.min(1, hgt) });
+        selBox.x = Math.min(selBox.x, 1 - selBox.w); selBox.y = Math.min(selBox.y, 1 - selBox.h);
+      } else { edit.boxes = edit.boxes.filter((b) => b !== selBox); selBox = null; }
+    }
+    commit(); drawBody(); paintBoxes(); schedule();
+  };
+  boxLayer.addEventListener('pointerup', endBox); boxLayer.addEventListener('pointercancel', endBox);
+
+  // one-click auto enhance: pull the average brightness and the contrast towards a pleasant range
+  function autoEnhance() {
+    const s = document.createElement('canvas'); s.width = 120; s.height = Math.max(1, Math.round(120 * work.height / work.width));
+    const sx = s.getContext('2d'); sx.drawImage(work, 0, 0, s.width, s.height);
+    const d = sx.getImageData(0, 0, s.width, s.height).data;
+    let sum = 0, sum2 = 0, n = 0, sat = 0;
+    for (let i = 0; i < d.length; i += 4) { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += l; sum2 += l * l; n++; sat += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean)), avgSat = sat / n / 255;
+    const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+    edit.adj.brightness = clampN(Math.round((118 - mean) * 0.45), -35, 45);
+    edit.adj.contrast = clampN(Math.round((58 / Math.max(20, sd) - 1) * 70), -15, 45);
+    edit.adj.saturation = avgSat < 0.22 ? 18 : avgSat < 0.35 ? 8 : 0;
+    commit(); drawBody(); schedule();
+  }
+
   // ---------- panel ----------
   const panel = h('div', { class: 'pe-panel' });
-  const tabs = h('div', { class: 'pe-tabs' }, ...[['adjust', 'Adjust'], ['filters', 'Filters'], ['crop', 'Crop'], ['text', 'Text']].map(([k, l]) =>
+  const tabs = h('div', { class: 'pe-tabs' }, ...[['adjust', 'Adjust'], ['filters', 'Filters'], ['crop', 'Crop'], ['draw', 'Draw'], ['redact', 'Blur'], ['shapes', 'Shapes'], ['text', 'Text']].map(([k, l]) =>
     h('button', { class: k === tab ? 'on' : '', 'data-tab': k, onclick: () => setTab(k) }, l)));
   const body = h('div', { class: 'pe-tabbody' });
   panel.append(tabs, body);
 
   function setTab(k) {
-    tab = k;
+    tab = k; selBox = null;
     tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === k));
     if (k === 'crop') { crop = edit.crop ? { ...edit.crop } : { x: 0, y: 0, w: 1, h: 1 }; }
     drawBody(); schedule();
@@ -333,7 +504,7 @@ function editor(root, img) {
       for (const [k, label, min] of [['brightness', 'Brightness', -100], ['contrast', 'Contrast', -100], ['saturation', 'Saturation', -100], ['warmth', 'Warmth', -100], ['fade', 'Fade', 0], ['vignette', 'Vignette', 0]]) {
         body.append(slider(label, () => edit.adj[k], (v) => { edit.adj[k] = v; }, min, 100));
       }
-      body.append(h('button', { class: 'btn', onclick: () => { edit.adj = defaultEdit().adj; commit(); drawBody(); schedule(); } }, 'Reset adjustments'));
+      body.append(h('div', { class: 'pe-btnrow' }, h('button', { class: 'btn primary', onclick: () => autoEnhance() }, 'Auto enhance'), h('button', { class: 'btn', onclick: () => { edit.adj = defaultEdit().adj; commit(); drawBody(); schedule(); } }, 'Reset adjustments')));
     } else if (tab === 'filters') {
       const grid = h('div', { class: 'pe-filters' });
       const small = document.createElement('canvas'); const kk = 140 / Math.max(work.width, work.height); small.width = Math.round(work.width * kk); small.height = Math.round(work.height * kk);
@@ -355,6 +526,37 @@ function editor(root, img) {
           h('button', { class: `btn${edit.flipV ? ' on' : ''}`, onclick: () => { edit.flipV = !edit.flipV; edit.crop = null; crop = { x: 0, y: 0, w: 1, h: 1 }; commit(); drawBody(); schedule(); } }, 'Flip ↕')),
         slider('Straighten', () => edit.angle, (v) => { edit.angle = v; }, -30, 30, '°'),
         h('button', { class: 'btn', onclick: () => { edit.crop = null; edit.angle = 0; cropAspect = null; crop = { x: 0, y: 0, w: 1, h: 1 }; commit(); drawBody(); schedule(); } }, 'Reset crop & straighten'));
+    } else if (tab === 'draw') {
+      const chip = (label, k, v) => h('button', { class: `chip${tool[k] === v ? ' on' : ''}`, onclick: () => { tool[k] = v; drawBody(); } }, label);
+      body.append(h('div', { class: 'pe-sub' }, 'Tool'), h('div', { class: 'pe-chips' }, chip('Pen', 'inkTool', 'pen'), chip('Highlighter', 'inkTool', 'highlighter'), chip('Eraser', 'inkTool', 'eraser')),
+        h('label', { class: 'pe-row' }, h('span', {}, 'Colour'), h('input', { type: 'color', value: tool.inkColor, oninput: (e) => { tool.inkColor = e.target.value; } })),
+        slider('Thickness', () => Math.round(tool.inkSize * 1000), (v) => { tool.inkSize = Math.max(0.001, v / 1000); }, 2, 40),
+        h('button', { class: 'btn', onclick: () => { edit.ink = []; commit(); schedule(); } }, 'Clear all drawings'),
+        h('p', { class: 'pe-hint' }, 'Draw directly on the photo. Eraser removes a whole stroke; Ctrl+Z undoes the last one.'));
+    } else if (tab === 'redact') {
+      const chip = (label, k, v) => h('button', { class: `chip${tool[k] === v ? ' on' : ''}`, onclick: () => { tool[k] = v; if (selBox && kindsFor().includes(selBox.type)) { if (k === 'redact') selBox.type = v; if (k === 'oval') selBox.oval = v; commit(); schedule(); } drawBody(); } }, label);
+      body.append(h('div', { class: 'pe-sub' }, 'Hide with'), h('div', { class: 'pe-chips' }, chip('Blur', 'redact', 'blur'), chip('Pixelate', 'redact', 'pixel')),
+        h('div', { class: 'pe-sub' }, 'Shape'), h('div', { class: 'pe-chips' }, chip('Rectangle', 'oval', false), chip('Oval', 'oval', true)),
+        slider('Strength', () => Math.round(tool.amount * 100), (v) => { tool.amount = v / 100; if (selBox && kindsFor().includes(selBox.type)) selBox.amount = v / 100; schedule(); }, 5, 100),
+        h('button', { class: 'btn', disabled: !(selBox && kindsFor().includes(selBox.type)), onclick: () => { edit.boxes = edit.boxes.filter((b) => b !== selBox); selBox = null; commit(); drawBody(); paintBoxes(); schedule(); } }, 'Delete selected area'),
+        h('p', { class: 'pe-hint' }, 'Drag on the photo to cover a face, plate or detail. Click an area to move or resize it.'));
+    } else if (tab === 'shapes') {
+      const isSel = selBox && kindsFor().includes(selBox.type);
+      const shapeChip = (label, v) => h('button', { class: `chip${tool.shape === v ? ' on' : ''}`, onclick: () => { tool.shape = v; drawBody(); } }, label);
+      body.append(h('div', { class: 'pe-sub' }, 'Add'), h('div', { class: 'pe-chips' }, shapeChip('Rectangle', 'rect'), shapeChip('Ellipse', 'ellipse'), shapeChip('Arrow', 'arrow'), shapeChip('Sticker', 'emoji')));
+      if (tool.shape === 'emoji') {
+        body.append(h('div', { class: 'pe-emojis' }, EMOJIS.map((em) => h('button', { class: `em${(isSel && selBox.type === 'emoji' ? selBox.emoji : tool.emoji) === em ? ' on' : ''}`, onclick: () => { tool.emoji = em; if (isSel && selBox.type === 'emoji') { selBox.emoji = em; commit(); schedule(); } drawBody(); } }, em))),
+          h('p', { class: 'pe-hint' }, 'Click the photo to place a sticker, then drag or resize it.'));
+      } else {
+        body.append(h('label', { class: 'pe-row' }, h('span', {}, 'Colour'), h('input', { type: 'color', value: isSel && selBox.color ? selBox.color : tool.color, oninput: (e) => { tool.color = e.target.value; if (isSel) selBox.color = e.target.value; schedule(); }, onchange: () => commit() })),
+          slider('Line width', () => Math.round((isSel ? selBox.width : tool.width) * 1000), (v) => { tool.width = Math.max(0.001, v / 1000); if (isSel) selBox.width = tool.width; schedule(); }, 2, 40),
+          tool.shape !== 'arrow' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: isSel ? !!selBox.fill : tool.fill, onchange: (e) => { tool.fill = e.target.checked; if (isSel) selBox.fill = e.target.checked; commit(); schedule(); } }), h('span', {}, 'Filled')) : null,
+          h('p', { class: 'pe-hint' }, 'Drag on the photo to draw it; click a shape to move or resize it.'));
+      }
+      body.append(h('div', { class: 'pe-btnrow' },
+        isSel && selBox.type === 'arrow' ? h('button', { class: 'btn', onclick: () => { selBox.flipH = !selBox.flipH; commit(); paintBoxes(); schedule(); } }, 'Flip ↔') : null,
+        isSel && selBox.type === 'arrow' ? h('button', { class: 'btn', onclick: () => { selBox.flipV = !selBox.flipV; commit(); paintBoxes(); schedule(); } }, 'Flip ↕') : null,
+        h('button', { class: 'btn', disabled: !isSel, onclick: () => { edit.boxes = edit.boxes.filter((b) => b !== selBox); selBox = null; commit(); drawBody(); paintBoxes(); schedule(); } }, 'Delete selected')));
     } else if (tab === 'text') {
       const list = h('div', { class: 'pe-chips' }, edit.texts.map((t, i) => h('button', { class: `chip${selText?.id === t.id ? ' on' : ''}`, onclick: () => { selText = t; drawBody(); paintTexts(); } }, (t.text || 'Text').slice(0, 14) || `Text ${i + 1}`)));
       body.append(h('button', { class: 'btn primary', onclick: () => { const t = { id: `t${Date.now()}`, text: 'Your text', x: 0.5, y: 0.5, size: 0.08, color: '#ffffff', font: 'Segoe UI', bold: true, shadow: true }; edit.texts.push(t); selText = t; commit(); drawBody(); schedule(); } }, '+ Add text'), list);
