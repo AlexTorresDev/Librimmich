@@ -472,6 +472,28 @@ app.whenReady().then(() => {
     return dest;
   });
 
+  // Download many originals into one folder the user picks (progress goes back as 'bulk:progress').
+  ipcMain.handle('asset:downloadMany', async (e, { items }) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    let dir = process.env.LIBRIMMICH_SAVE_DIR; // automated tests: skip the dialog
+    if (!dir) {
+      const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the downloads', defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      dir = r.filePaths[0];
+    }
+    const used = new Set();
+    let done = 0, failed = 0;
+    for (const it of items) {
+      let fname = path.basename(String(it.name || it.id)).replace(/[<>:"/\|?*]+/g, '_') || it.id;
+      const ext = path.extname(fname), stem = fname.slice(0, fname.length - ext.length);
+      for (let n = 1; used.has(fname.toLowerCase()) || fs.existsSync(path.join(dir, fname)); n++) fname = stem + ' (' + n + ')' + ext;
+      used.add(fname.toLowerCase());
+      try { await fetchOriginalTo(it.id, path.join(dir, fname), e.sender); done++; } catch { failed++; }
+      e.sender.send('bulk:progress', { done: done + failed, total: items.length });
+    }
+    return { dir, done, failed };
+  });
+
   // Save the original into a temp folder and open it with whatever app Windows uses for that file type
   // (the built-in player can't decode every format, e.g. HEVC from iPhones).
   ipcMain.handle('asset:open', async (e, { id, name }) => {

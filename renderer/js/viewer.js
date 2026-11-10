@@ -13,6 +13,7 @@ const infoPref = () => { try { return localStorage.getItem(INFO_KEY) !== '0'; } 
 
 export function openViewer(list, index) {
   if (current) current.close();
+  if (list.some((x) => x.deleted)) { const cur = list[index]; list = list.filter((x) => !x.deleted); index = Math.max(0, list.indexOf(cur)); } // deleted in bulk-select
   const root = document.getElementById('overlay-root');
   let i = index;
   let showInfo = infoPref();

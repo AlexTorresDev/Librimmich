@@ -658,3 +658,24 @@ button, input, select { font: inherit; color: inherit; }
 .slideshow.ss-portrait .ss-title, .slideshow.ss-portrait .ss-caption { max-width: 56.25vh; }
 .cr-music-name { color: var(--muted); font-size: 13px; }
 .vc-shape button { padding: 6px 12px; font-size: 12.5px; }
+
+/* ---- multi-select ---- */
+.jitem .selck { position: absolute; left: 7px; top: 7px; z-index: 3; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: transparent; border: 2px solid rgba(255,255,255,.9); background: rgba(0,0,0,.28); opacity: 0; transition: opacity .12s, background .12s, transform .12s; cursor: pointer; }
+.jitem .selck .ico { stroke-width: 3; }
+.jitem:hover .selck, body.selecting .jitem .selck { opacity: 1; }
+.jitem .selck:hover { transform: scale(1.12); background: rgba(0,0,0,.45); }
+.jitem.picked .selck { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff; }
+.jitem.picked img { transform: scale(.86); border-radius: 6px; }
+.jitem.picked { background: var(--active); outline: 2px solid var(--accent); outline-offset: -2px; }
+.jitem.picked .badge, .jitem.picked .fav { z-index: 3; }
+body.selecting .jitem:hover img { transform: none; } body.selecting .jitem.picked:hover img { transform: scale(.86); }
+.selbar { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 150; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 999px; background: var(--bg-raise); border: 1px solid var(--line); box-shadow: 0 10px 40px rgba(0,0,0,.45); animation: fadeIn .18s; max-width: 94vw; }
+.selbar .selcount { padding: 0 6px; white-space: nowrap; } .selbar .selgap { width: 1px; height: 22px; background: var(--line); }
+.selbar .sel-link { border-color: transparent; background: transparent; color: var(--accent); padding: 0 8px; }
+.selbar .btn.danger { color: #ff453a; } .selbar .btn.danger:hover { background: rgba(255,69,58,.14); }
+.selbar .btn svg { flex: none; }
+.sel-new { display: flex; gap: 8px; } .sel-new input { flex: 1; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); outline: none; user-select: text; } .sel-new input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
+.sel-albums { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; margin-top: 12px; }
+.sel-album { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.sel-album:hover { background: var(--hover); } .sel-album .sa-n { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.btn.danger { border-color: transparent; }
