@@ -638,3 +638,18 @@ button, input, select { font: inherit; color: inherit; }
 .vc-mseg .ml { top: 4px; transform: none; font-size: 10px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .vc-ph { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff453a; pointer-events: none; z-index: 3; } .vc-ph::before { content: ''; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: #ff453a; }
 .vc-empty { padding: 18px 8px; }
+/* video creator: reels-style toolbar, text and audio lanes */
+.vc-tbar { gap: 6px; }
+.vc-tb { display: inline-flex; align-items: center; gap: 4px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; } .vc-tb:hover { background: var(--hover); }
+.vc-tb.media { background: var(--active); border-color: transparent; } .vc-tb.txt { background: rgba(255,159,10,.2); border-color: transparent; } .vc-tb.aud { background: rgba(48,209,88,.18); border-color: transparent; }
+.vc-btrack { position: relative; border-radius: 8px; background: rgba(127,127,127,.08); cursor: pointer; touch-action: none; user-select: none; }
+.vc-seg { position: absolute; border-radius: 7px; overflow: hidden; cursor: grab; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.vc-seg.aud { background: linear-gradient(180deg, #34c759, #1f8f3f); } .vc-seg.txt { background: linear-gradient(180deg, #ffb340, #d98200); }
+.vc-seg.on { outline: 2px solid #fff; outline-offset: -2px; }
+.vc-seg .wv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .75; }
+.vc-seg .ml { position: absolute; left: 12px; right: 12px; top: 3px; font-size: 11px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; } .vc-seg.txt .ml { top: 50%; transform: translateY(-50%); }
+.vc-seg .fi, .vc-seg .fo { position: absolute; top: 0; bottom: 0; pointer-events: none; } .vc-seg .fi { left: 0; background: linear-gradient(90deg, rgba(0,0,0,.55), transparent); } .vc-seg .fo { right: 0; background: linear-gradient(270deg, rgba(0,0,0,.55), transparent); }
+.vc-seg .hd { position: absolute; top: 0; bottom: 0; width: 9px; background: rgba(255,255,255,.35); cursor: ew-resize; } .vc-seg .hd.l { left: 0; } .vc-seg .hd.r { right: 0; }
+.vc-timeline-hint { color: var(--muted); }
+.pe-sub.sm { font-size: 11px; text-transform: none; letter-spacing: 0; }
+.vc-canvas { cursor: default; }
