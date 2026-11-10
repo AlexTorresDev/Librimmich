@@ -7,11 +7,15 @@ import { memoriesView, memoryView } from './views/memories.js';
 import { createView } from './views/create.js';
 import { foldersView } from './views/folders.js';
 import { cleanupHomeView, cleanupMonthView } from './views/cleanup.js';
+import { studioView } from './views/studio.js';
+import { photoEditorView } from './views/photoeditor.js';
+import { videoCreatorView } from './views/videocreator.js';
 
 const NAV = [
   ['photos', 'Library', '#/photos'],
   ['memories', 'Memories', '#/memories'],
   ['play', 'New Slideshow', '#/create'],
+  ['edit', 'Studio', '#/studio'],
   ['trash', 'Clean Up', '#/cleanup'],
   ['albums', 'Albums', '#/albums'],
   ['folder', 'Folders', '#/folders'],
@@ -30,6 +34,9 @@ const ROUTES = [
   [/^#\/videos$/, (el) => mediaView(el, 'videos')],
   [/^#\/recent$/, (el) => mediaView(el, 'recent')],
   [/^#\/create$/, (el) => createView(el)],
+  [/^#\/studio$/, (el) => studioView(el)],
+  [/^#\/studio\/photo(?:\/([\w-]+))?$/, (el, [id]) => photoEditorView(el, { id })],
+  [/^#\/studio\/video$/, (el) => videoCreatorView(el)],
   [/^#\/cleanup$/, (el) => cleanupHomeView(el)],
   [/^#\/cleanup\/(\d{4}-\d{2})$/, (el, [key]) => cleanupMonthView(el, { key })],
   [/^#\/folders(?:\/(.*))?$/, (el, [key]) => foldersView(el, { key })],

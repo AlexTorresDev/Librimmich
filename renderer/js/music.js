@@ -13,8 +13,9 @@ const BELLS = [72, 74, 76, 79, 81, 84];
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 
 class Ambient {
-  constructor() {
-    this.ctx = new AudioContext();
+  constructor(ctx) {
+    this.ownsCtx = !ctx;                 // when a shared context is passed in, we must not close it
+    this.ctx = ctx || new AudioContext();
     this.master = this.ctx.createGain();
     this.master.gain.value = 0;
     this.duck = this.ctx.createGain();
@@ -104,7 +105,7 @@ class Ambient {
   stop() {
     this.timers.forEach(clearTimeout);
     this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
-    setTimeout(() => this.ctx.close(), 2500);
+    if (this.ownsCtx) setTimeout(() => this.ctx.close(), 2500);
   }
 }
 
@@ -151,4 +152,11 @@ export function createCapturedAmbient() {
   a.duck.disconnect();
   a.duck.connect(dest);
   return { ambient: a, stream: dest.stream };
+}
+
+// Ambient pad for the video creator: to the speakers for preview, or into a given audio node (a recording mix) for export.
+export function createAmbient(ctx = null, destNode = null) {
+  const a = new Ambient(ctx);
+  if (destNode) { a.duck.disconnect(); a.duck.connect(destNode); }
+  return a;
 }
