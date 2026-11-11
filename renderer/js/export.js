@@ -1,8 +1,9 @@
 import { h, icon, fmtDay, assetDate, placeOf } from './util.js';
 import { thumbUrl, spreadPick, isVideo } from './api.js';
-import { createCapturedAmbient } from './music.js';
+import { createCapturedAmbient, createCapturedTracks } from './music.js';
 
-const W = 1920, H = 1080, FPS = 30;
+let W = 1920, H = 1080;
+const FPS = 30;
 const TITLE_S = 3.2, PHOTO_S = 3.6, FADE_S = 0.9, END_S = 2.2;
 
 function pickMime() {
@@ -19,10 +20,11 @@ async function loadBitmap(a) {
 // A tiny pre-blurred copy used as the soft backdrop behind each photo (cheap to draw every frame).
 function blurred(bmp) {
   const c = document.createElement('canvas');
-  c.width = 48; c.height = 27;
+  const pw = W > H ? 48 : 27, ph = W > H ? 27 : 48;
+  c.width = pw; c.height = ph;
   const x = c.getContext('2d');
   x.imageSmoothingQuality = 'high';
-  x.drawImage(bmp, 0, 0, 48, 27);
+  x.drawImage(bmp, 0, 0, pw, ph);
   return c;
 }
 
@@ -30,8 +32,9 @@ function blurred(bmp) {
  * Records a title card + up to 36 photos of a memory (Ken Burns, crossfades, captions) and an
  * ambient soundtrack into a video file. MediaRecorder works in real time, so a 30-photo memory takes ~2 minutes.
  */
-export async function exportMemory({ title, subtitle, assets, maxSeconds = 120, keepOrder = false }) {
+export async function exportMemory({ title, subtitle, assets, maxSeconds = 120, keepOrder = false, portrait = false, music = null }) {
   if (!window.MediaRecorder) throw new Error('Video recording isn’t available in this app.');
+  W = portrait ? 1080 : 1920; H = portrait ? 1920 : 1080;
   // Cap the video at maxSeconds (default 2 minutes): title card + N photos + end card.
   const maxPhotos = Math.max(1, Math.floor((maxSeconds - TITLE_S - END_S) / PHOTO_S));
   const photos = assets.filter((a) => !isVideo(a));
@@ -117,7 +120,7 @@ export async function exportMemory({ title, subtitle, assets, maxSeconds = 120, 
     };
 
     // 2) record
-    const cap = createCapturedAmbient();
+    const cap = music?.length ? createCapturedTracks(music) : createCapturedAmbient();
     ambient = cap.ambient;
     const stream = canvas.captureStream(FPS);
     cap.stream.getAudioTracks().forEach((t) => stream.addTrack(t));

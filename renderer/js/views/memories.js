@@ -60,9 +60,9 @@ function splitTrips(assets) {
 }
 
 // A slideshow the user described on the "New Slideshow" page, shown with the same detail view as a memory.
-export function makeCustomMemory({ id, title, subtitle, assets, place, back }) {
+export function makeCustomMemory({ id, title, subtitle, assets, place, back, music = null, portrait = false }) {
   const mem = build({ id, kind: 'custom', title, subtitle, assets, place });
-  mem.back = back;
+  mem.back = back; mem.music = music; mem.portrait = portrait;
   return mem;
 }
 
@@ -199,11 +199,11 @@ export async function memoryView(el, { id }) {
           h('button', { class: 'btn glass', title: 'Saves the first 2 minutes as an MP4', html: `${icon('download', 17)} Export video`, onclick: async (ev) => {
             const b = ev.currentTarget; b.disabled = true;
             try {
-              const r = await exportMemory({ title: m.title, subtitle: m.subtitle, assets: m.assets });
+              const r = await exportMemory({ title: m.title, subtitle: m.subtitle, assets: m.assets, portrait: m.portrait, music: m.music });
               if (r) { toast(`Saved ${r.ext.toUpperCase()} — ${r.path}`); window.bridge.reveal(r.path); }
             } catch (e) { toast(`Export failed: ${e.message}`); } finally { b.disabled = false; }
           } }),
-          h('button', { class: 'btn primary hero-play', html: `${icon('shuffle', 18)} Play Memory`, onclick: () => startSlideshow({ title: m.title, subtitle: m.subtitle, assets: m.assets }) })))),
+          h('button', { class: 'btn primary hero-play', html: `${icon('shuffle', 18)} Play Memory`, onclick: () => startSlideshow({ title: m.title, subtitle: m.subtitle, assets: m.assets, portrait: m.portrait, music: m.music }) })))),
     assetGrid(m.assets));
   return { title: m.title, back: m.back || '#/memories' };
 }

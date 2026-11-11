@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('bridge', {
   clearCache: () => ipcRenderer.invoke('cache:clear'),
   saveFile: (opts) => ipcRenderer.invoke('file:save', opts),
   downloadOriginal: (id, name) => ipcRenderer.invoke('asset:download', { id, name }),
+  downloadMany: (items) => ipcRenderer.invoke('asset:downloadMany', { items }),
+  onBulkProgress: (cb) => ipcRenderer.on('bulk:progress', (_e, v) => cb(v)),
   openOriginal: (id, name) => ipcRenderer.invoke('asset:open', { id, name }),
   onDownloadProgress: (cb) => ipcRenderer.on('download:progress', (_e, v) => cb(v)),
   setFullscreen: (want) => ipcRenderer.invoke('window:fullscreen', want),

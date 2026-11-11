@@ -2,6 +2,7 @@ import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtD
 import { thumbUrl, videoUrl, searchAssets, isVideo, isLivePhoto, assetDetail } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
+import { wireTile, selectClick } from './select.js';
 
 const ROW_H = 210;
 const PAGE = 250;
@@ -17,12 +18,13 @@ function aspect(a) {
 // Flexbox "justified" layout: each tile's basis follows its aspect ratio, so rows fill the width.
 export function tile(a, onOpen) {
   const ar = aspect(a);
-  const el = h('a', { class: 'jitem', style: { width: `${ar * ROW_H}px`, flexGrow: String(ar * ROW_H) }, onclick: onOpen });
+  const el = h('a', { class: 'jitem', style: { width: `${ar * ROW_H}px`, flexGrow: String(ar * ROW_H) }, onclick: (ev) => { if (!selectClick(el, a, ev)) onOpen(ev); } });
   el.append(h('i', { style: { paddingBottom: `${100 / ar}%` } }));
   el.append(h('img', { src: thumbUrl(a.id), loading: 'lazy', decoding: 'async', alt: '', draggable: 'false' }));
   if (isVideo(a)) { el.append(videoBadge(a)); attachPreview(el, a); }
   if (a.isFavorite) el.append(h('span', { class: 'fav', html: icon('heart', 14) }));
   if (isLivePhoto(a)) el.append(h('span', { class: 'livebadge', title: 'Live Photo', html: icon('live', 14) }));
+  wireTile(el, a);
   return el;
 }
 

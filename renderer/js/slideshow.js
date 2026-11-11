@@ -11,7 +11,7 @@ export const TRANSITIONS = [['fade', 'Crossfade'], ['slide', 'Slide'], ['zoom', 
  * Full-screen shuffled slideshow with Ken Burns motion, transitions and a soundtrack.
  * Pass `assets` directly, or `filter` to pull a collection from the server.
  */
-export async function startSlideshow({ title, subtitle = '', assets, filter, interval, loadAssets }) {
+export async function startSlideshow({ title, subtitle = '', assets, filter, interval, loadAssets, music: customMusic = null, portrait = false }) {
   if (active) active.stop();
   const settings = await window.bridge.getSettings();
   const prefs = settings.prefs || {};
@@ -21,7 +21,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     captions: prefs.slideCaptions !== false,
     videos: prefs.slideVideos !== false,
   };
-  const musicOn = prefs.music !== false;
+  const musicOn = prefs.music !== false || !!customMusic?.length; // audio chosen for this slideshow plays even if the default music is off
   const persist = () => window.bridge.saveSettings({ prefs: { slideSeconds: opts.secs, slideTransition: opts.transition, slideCaptions: opts.captions, slideVideos: opts.videos } });
 
   const root = document.getElementById('overlay-root');
@@ -37,7 +37,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
   const optBtn = h('button', { class: 'icon-btn', html: icon('gear', 18), title: 'Slideshow options' });
   const loading = h('div', { class: 'ss-loading' }, 'Shuffling…');
   const pop = h('div', { class: 'ss-pop' });
-  const el = h('div', { class: `slideshow tr-${opts.transition}${opts.captions ? '' : ' no-captions'}` },
+  const el = h('div', { class: `slideshow tr-${opts.transition}${opts.captions ? '' : ' no-captions'}${portrait ? ' ss-portrait' : ''}` },
     ...layers, loading, titleEl, caption, now,
     h('div', { class: 'ss-controls' },
       h('button', { class: 'icon-btn', html: icon('prev', 20), title: 'Previous (←)', onclick: () => step(-1) }),
@@ -77,7 +77,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
 
   if (musicOn) {
     try {
-      music = await createMusic();
+      music = await createMusic(customMusic);
       if (music.kind === 'folder') music.onTrack = (n) => { trackEl.textContent = `♪ ${n}`; nowPlaying(n); };
       music.start();
       if (music.kind !== 'folder') { trackEl.textContent = `♪ ${music.label}`; nowPlaying(music.label); }
@@ -251,7 +251,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     if (!wasPaused) togglePause();
     dlBtn.disabled = true;
     try {
-      const r = await exportMemory({ title: title || 'Slideshow', subtitle, assets: queue, keepOrder: true, maxSeconds: 120 });
+      const r = await exportMemory({ title: title || 'Slideshow', subtitle, assets: queue, keepOrder: true, maxSeconds: 120, portrait, music: customMusic });
       if (r) { toast(`Saved ${r.ext.toUpperCase()} — ${r.path}`); window.bridge.reveal(r.path); }
     } catch (err) { toast(`Download failed: ${err.message}`); }
     finally { dlBtn.disabled = false; if (!wasPaused && paused) togglePause(); }

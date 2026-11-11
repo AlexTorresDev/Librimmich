@@ -139,7 +139,7 @@ export async function createView(el) {
 
   // ----- state -----
   const manual = { people: [], country: '', city: '', from: '', to: '' };
-  let length = 'medium', includeVideos = true, remember = true;
+  let length = 'medium', includeVideos = true, remember = true, portrait = false, musicTracks = [];
 
   const input = h('textarea', { class: 'cr-input', rows: '2', placeholder: 'e.g. “Anna and Tom in Lisbon, summer 2023”', maxlength: '200' });
   const found = h('div', { class: 'cr-found' });
@@ -164,6 +164,22 @@ export async function createView(el) {
     h('button', { type: 'button', class: k === length ? 'on' : '', onclick: () => { length = k; drawLen(); } }, l)));
   drawLen();
 
+  const shapeSeg = h('div', { class: 'seg' });
+  function drawShape() { shapeSeg.replaceChildren(...[['l', 'Landscape'], ['p', 'Portrait']].map(([k, l]) => h('button', { type: 'button', class: (k === 'p') === portrait ? 'on' : '', onclick: () => { portrait = k === 'p'; drawShape(); } }, l))); }
+  drawShape();
+  const musicName = h('span', { class: 'cr-music-name' });
+  const musicInp = h('input', { type: 'file', accept: 'audio/*', multiple: true, style: { display: 'none' }, onchange: (e) => {
+    musicTracks.forEach((t) => URL.revokeObjectURL(t.url));
+    musicTracks = [...e.target.files].map((f) => ({ url: URL.createObjectURL(f), name: f.name.replace(/\.[^.]+$/, '') })); e.target.value = ''; drawMusic();
+  } });
+  const musicBtn = h('button', { type: 'button', class: 'btn', onclick: () => musicInp.click() });
+  const musicClear = h('button', { type: 'button', class: 'btn', onclick: () => { musicTracks.forEach((t) => URL.revokeObjectURL(t.url)); musicTracks = []; drawMusic(); } }, 'Use default');
+  function drawMusic() {
+    musicBtn.textContent = musicTracks.length ? 'Change audio…' : 'Choose audio file…';
+    musicName.textContent = musicTracks.length ? '♪ ' + (musicTracks.length === 1 ? musicTracks[0].name : musicTracks.length + ' tracks') : 'Default soundtrack';
+    musicClear.style.display = musicTracks.length ? '' : 'none';
+  }
+  drawMusic();
   const status = h('div', { class: 'cr-status' });
   const createBtn = h('button', { type: 'button', class: 'btn primary cr-go', html: `${icon('play', 16)} Create Slideshow`, onclick: () => create() });
   const savedBox = h('div', { class: 'sf-saved' });
@@ -228,11 +244,11 @@ export async function createView(el) {
       makeCustomMemory({
         id, title, back: '#/create', place,
         subtitle: `${fmtRange(dates[0], dates[dates.length - 1])}${place ? ' · ' + place : ''}`,
-        assets: picked,
+        assets: picked, portrait, music: musicTracks.length ? musicTracks : null,
       });
       if (remember && !fromSaved) {
         const list = loadSaved();
-        list.unshift({ id, name: title, text, f, length, includeVideos });
+        list.unshift({ id, name: title, text, f, length, includeVideos, portrait });
         writeSaved(list.slice(0, 20));
       }
       if (note) toast(`Created${note}`);
@@ -246,7 +262,7 @@ export async function createView(el) {
     const list = loadSaved();
     savedBox.replaceChildren(...(list.length ? [h('span', { class: 'sf-saved-h' }, 'Your slideshows'),
       ...list.map((s) => h('span', { class: 'sf-saved-chip' },
-        h('a', { href: '#/create', onclick: (ev) => { ev.preventDefault(); length = s.length || 'medium'; includeVideos = s.includeVideos !== false; create({ f: s.f, text: s.text }); } }, s.name),
+        h('a', { href: '#/create', onclick: (ev) => { ev.preventDefault(); length = s.length || 'medium'; includeVideos = s.includeVideos !== false; portrait = !!s.portrait; drawShape(); create({ f: s.f, text: s.text }); } }, s.name),
         h('button', { type: 'button', title: 'Delete', onclick: () => { writeSaved(loadSaved().filter((x) => x.id !== s.id)); drawSaved(); } }, '×')))] : []));
   }
 
@@ -260,7 +276,9 @@ export async function createView(el) {
         field('Place', countrySel, citySel),
         field('Taken between', from, h('span', { class: 'sf-to' }, 'and'), to))),
     h('div', { class: 'cr-opts' },
+      h('div', { class: 'sf-field' }, h('label', {}, 'Video shape'), shapeSeg),
       h('div', { class: 'sf-field' }, h('label', {}, 'Length'), lenSeg),
+      h('div', { class: 'sf-field' }, h('label', {}, 'Music'), h('div', { class: 'sf-row' }, musicBtn, musicClear, musicName, musicInp)),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { includeVideos = e.target.checked; } }), h('span', {}, 'Include videos')),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { remember = e.target.checked; } }), h('span', {}, 'Save to Your slideshows'))),
     h('div', { class: 'cr-actions' }, createBtn, status),
