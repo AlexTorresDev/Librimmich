@@ -1,5 +1,5 @@
 import { h, icon, toast, plural, assetDate, fmtRange } from '../util.js';
-import { api, personUrl, fetchMany } from '../api.js';
+import { api, personUrl, fetchMany, assetDetail } from '../api.js';
 import { toApi } from './search.js';
 import { makeCustomMemory } from './memories.js';
 
@@ -139,7 +139,7 @@ export async function createView(el) {
 
   // ----- state -----
   const manual = { people: [], country: '', city: '', from: '', to: '' };
-  let length = 'medium', includeVideos = true, remember = true, portrait = false, musicTracks = [];
+  let length = 'medium', includeVideos = true, remember = true, portrait = false, exclusive = false, musicTracks = [];
 
   const input = h('textarea', { class: 'cr-input', rows: '2', placeholder: 'e.g. “Anna and Tom in Lisbon, summer 2023”', maxlength: '200' });
   const found = h('div', { class: 'cr-found' });
@@ -234,6 +234,23 @@ export async function createView(el) {
         assets = [...seen.values()];
         if (assets.length) note = ' — there are no photos with all of them together, so I used each person’s photos';
       }
+      if (exclusive && f.people.length) {
+        // Keep only photos where nobody other than the chosen people appears.
+        status.textContent = 'Keeping only photos with just those people…';
+        const want = new Set(f.people);
+        const keep = [];
+        for (let i = 0; i < assets.length; i += 12) {
+          const part = await Promise.all(assets.slice(i, i + 12).map(async (a) => {
+            let ppl = a.people;
+            if (!ppl) { try { ppl = (await assetDetail(a.id)).people || []; } catch { ppl = []; } }
+            const ids = ppl.map((x) => x.id);
+            return ids.length && ids.every((id) => want.has(id)) ? a : null;
+          }));
+          keep.push(...part.filter(Boolean));
+        }
+        assets = keep;
+        note = '';
+      }
       if (!assets.length) { status.textContent = 'No photos matched. Try fewer details, or a wider date range.'; return; }
       const picked = evenPick(assets, LENGTHS[length]);
       const dates = picked.map(assetDate);
@@ -248,7 +265,7 @@ export async function createView(el) {
       });
       if (remember && !fromSaved) {
         const list = loadSaved();
-        list.unshift({ id, name: title, text, f, length, includeVideos, portrait });
+        list.unshift({ id, name: title, text, f, length, includeVideos, portrait, exclusive });
         writeSaved(list.slice(0, 20));
       }
       if (note) toast(`Created${note}`);
@@ -262,7 +279,7 @@ export async function createView(el) {
     const list = loadSaved();
     savedBox.replaceChildren(...(list.length ? [h('span', { class: 'sf-saved-h' }, 'Your slideshows'),
       ...list.map((s) => h('span', { class: 'sf-saved-chip' },
-        h('a', { href: '#/create', onclick: (ev) => { ev.preventDefault(); length = s.length || 'medium'; includeVideos = s.includeVideos !== false; portrait = !!s.portrait; drawShape(); create({ f: s.f, text: s.text }); } }, s.name),
+        h('a', { href: '#/create', onclick: (ev) => { ev.preventDefault(); length = s.length || 'medium'; includeVideos = s.includeVideos !== false; portrait = !!s.portrait; exclusive = !!s.exclusive; drawShape(); create({ f: s.f, text: s.text }); } }, s.name),
         h('button', { type: 'button', title: 'Delete', onclick: () => { writeSaved(loadSaved().filter((x) => x.id !== s.id)); drawSaved(); } }, '×')))] : []));
   }
 
@@ -280,6 +297,7 @@ export async function createView(el) {
       h('div', { class: 'sf-field' }, h('label', {}, 'Length'), lenSeg),
       h('div', { class: 'sf-field' }, h('label', {}, 'Music'), h('div', { class: 'sf-row' }, musicBtn, musicClear, musicName, musicInp)),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { includeVideos = e.target.checked; } }), h('span', {}, 'Include videos')),
+      h('label', { class: 'check', title: 'Only photos containing the selected people and nobody else' }, h('input', { type: 'checkbox', onchange: (e) => { exclusive = e.target.checked; } }), h('span', {}, 'Only the selected people (no one else in the photo)')),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { remember = e.target.checked; } }), h('span', {}, 'Save to Your slideshows'))),
     h('div', { class: 'cr-actions' }, createBtn, status),
     savedBox);
