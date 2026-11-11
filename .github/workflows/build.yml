@@ -1,0 +1,47 @@
+# On every push of app changes: build the Windows installer + portable exe on GitHub's servers,
+# bump the version, commit them to installers/ and tag vX.Y.Z. Installed apps then offer the update.
+name: Build installers
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['installers/**', 'firetv/**', 'README.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Bump version
+        id: ver
+        shell: bash
+        run: |
+          npm version patch --no-git-tag-version
+          echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Build
+        shell: bash
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: |
+          npx electron-builder --win --publish never
+          mkdir -p installers
+          cp "release/Librimmich Setup ${{ steps.ver.outputs.v }}.exe" installers/Librimmich-Setup.exe
+          cp "release/Librimmich-${{ steps.ver.outputs.v }}-portable.exe" installers/Librimmich-portable.exe
+          echo "${{ steps.ver.outputs.v }}" > installers/VERSION.txt
+      - name: Commit and tag
+        shell: bash
+        run: |
+          git config user.name "Librimmich build"
+          git config user.email "build@users.noreply.github.com"
+          git add -A package.json package-lock.json installers
+          git commit -m "Build v${{ steps.ver.outputs.v }}"
+          git tag "v${{ steps.ver.outputs.v }}"
+          git pull --rebase origin main
+          git push origin main "v${{ steps.ver.outputs.v }}"
