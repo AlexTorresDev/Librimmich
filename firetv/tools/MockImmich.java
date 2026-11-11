@@ -66,7 +66,7 @@ public class MockImmich {
                     StringBuilder sb = new StringBuilder("[");
                     for (int m = 11; m >= 0; m--) sb.append(m < 11 ? "," : "").append("{\"timeBucket\":\"2024-").append(String.format("%02d", m + 1)).append("-01T00:00:00.000Z\",\"count\":10}");
                     json = sb.append("]").toString();
-                } else if (path.startsWith("/api/search/")) {
+                } else if (path.startsWith("/api/search/") && !path.equals("/api/search/cities")) {
                     Matcher pm = Pattern.compile("\"page\":(\\d+)").matcher(body), sm = Pattern.compile("\"size\":(\\d+)").matcher(body);
                     int page = pm.find() ? Integer.parseInt(pm.group(1)) : 1, size = sm.find() ? Integer.parseInt(sm.group(1)) : 200;
                     StringBuilder sb = new StringBuilder("{\"assets\":{\"items\":[");
@@ -77,6 +77,8 @@ public class MockImmich {
                 } else if (path.equals("/api/albums") || path.equals("/api/memories") || path.equals("/api/map/markers")) json = "[]";
                 else if (path.equals("/api/people")) json = "{\"people\":[],\"hasNextPage\":false,\"total\":0}";
                 else if (path.equals("/api/server/config")) json = "{}";
+                else if (path.equals("/api/auth/login")) json = "{\"accessToken\":\"mock\"}";
+                else if (path.equals("/api/search/cities")) { StringBuilder sb = new StringBuilder("["); for (int i = 1; i <= 6; i++) sb.append(i > 1 ? "," : "").append(asset(i * 7).replace("Testville", "City" + i)); json = sb.append("]").toString(); }
                 else if (path.matches("/api/assets/a\\d+")) json = asset(Integer.parseInt(path.substring("/api/assets/a".length())));
                 if (json != null) { send(x, 200, "application/json", json.getBytes(StandardCharsets.UTF_8)); return; }
                 Matcher m = Pattern.compile("/api/assets/a(\\d+)/thumbnail").matcher(path);
