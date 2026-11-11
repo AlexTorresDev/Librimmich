@@ -164,7 +164,7 @@ async function showSettings({ firstRun = false } = {}) {
     } catch (err) { msg.textContent = err.message || String(err); }
   } },
     h('h2', {}, firstRun ? 'Connect to Immich' : 'Settings'),
-    firstRun ? null : h('p', { class: 'ver' }, ver),
+    firstRun ? null : h('p', { class: 'ver' }, ver, ' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); window.bridge.checkUpdate(); } }, 'Check for updates')),
     firstRun ? h('p', { class: 'lead' }, 'Enter your server address and an API key (Immich → Account Settings → API Keys). Your key is stored encrypted on this PC.') : null,
     field('Server URL', url),
     field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),

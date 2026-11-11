@@ -9,8 +9,8 @@ const root = path.join(__dirname, '..');
 process.chdir(root);
 const run = (cmd) => execSync(cmd, { stdio: 'inherit' });
 const args = process.argv.slice(2);
-const bump = args.includes('--bump');
-const message = args.filter((a) => a !== '--bump').join(' ').trim() || 'Update';
+const bump = !args.includes('--no-bump'); // a new version number is what tells installed apps to update
+const message = args.filter((a) => a !== '--bump' && a !== '--no-bump').join(' ').trim() || 'Update';
 
 if (bump) run('npm version patch --no-git-tag-version');
 const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));

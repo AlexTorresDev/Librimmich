@@ -17,6 +17,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "updater.js",
       "renderer/**",
       "build/icon.png",
       "node_modules/leaflet/dist/**",

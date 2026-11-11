@@ -4,6 +4,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
+const { checkForUpdates, startAutoUpdate } = require('./updater');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'immich', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },
@@ -534,6 +535,8 @@ app.whenReady().then(() => {
   ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
 
   createWindow();
+  ipcMain.handle('app:checkUpdate', () => checkForUpdates(true));
+  startAutoUpdate();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
