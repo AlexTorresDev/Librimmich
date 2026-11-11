@@ -20,9 +20,10 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     transition: prefs.slideTransition || 'fade',
     captions: prefs.slideCaptions !== false,
     videos: prefs.slideVideos !== false,
+    beat: prefs.slideBeat === true,
   };
   const musicOn = prefs.music !== false || !!customMusic?.length; // audio chosen for this slideshow plays even if the default music is off
-  const persist = () => window.bridge.saveSettings({ prefs: { slideSeconds: opts.secs, slideTransition: opts.transition, slideCaptions: opts.captions, slideVideos: opts.videos } });
+  const persist = () => window.bridge.saveSettings({ prefs: { slideSeconds: opts.secs, slideTransition: opts.transition, slideCaptions: opts.captions, slideVideos: opts.videos, slideBeat: opts.beat } });
 
   const root = document.getElementById('overlay-root');
   const titleEl = h('div', { class: 'ss-title' }, h('b', {}, title || ''), subtitle ? h('span', {}, subtitle) : null);
@@ -80,9 +81,12 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
       music = await createMusic(customMusic);
       if (music.kind === 'folder') music.onTrack = (n) => { trackEl.textContent = `♪ ${n}`; nowPlaying(n); };
       music.start();
+      if (music.kind === 'folder') music.onBeat(() => { if (opts.beat && !paused && beatOk && Date.now() >= beatAt) advance(1); });
       if (music.kind !== 'folder') { trackEl.textContent = `♪ ${music.label}`; nowPlaying(music.label); }
     } catch { /* audio unavailable */ }
   } else { muteBtn.disabled = true; trackEl.textContent = 'Music off'; }
+
+  buildPop(); // now that we know whether the soundtrack is an audio file, show the beat option
 
   function load(a) {
     return new Promise((res) => {
@@ -100,7 +104,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     });
   }
 
-  let skips = 0;
+  let skips = 0, beatOk = false, beatAt = 0; // beat mode: change photo on the first beat after the minimum time
   let showSeq = 0;
   let watchdog = null;
   async function show(a, dir = 1) {
@@ -129,6 +133,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     next.classList.remove('out');
     music?.setDuck?.(false);
     let dur = opts.secs * 1000;
+    beatOk = false;
     if (isVideo(a)) {
       const v = h('video', { src: videoUrl(a.id), autoplay: true, class: 'ss-fg', playsinline: true, poster: thumbUrl(a.id, 'preview') });
       v.muted = muted;
@@ -167,6 +172,7 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
     const nx = queue[(pos + 1) % queue.length];
     if (nx && !nx.type) assetDetail(nx.id).then((d) => Object.assign(nx, d)).catch(() => {});
     else if (nx && !isVideo(nx)) new Image().src = thumbUrl(nx.id, 'preview');
+    if (opts.beat && music?.kind === 'folder') { beatOk = true; beatAt = Date.now() + dur * 0.5; dur *= 1.6; } // beat changes it; the timer is only a fallback
     if (!paused) timer = setTimeout(() => advance(1), dur);
   }
 
@@ -198,11 +204,12 @@ export async function startSlideshow({ title, subtitle = '', assets, filter, int
       h('select', { onchange: (e) => onchange(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value) }, l))));
     const chk = (label, value, onchange) => h('label', { class: 'pop-row' }, h('span', {}, label),
       h('input', { type: 'checkbox', checked: value, onchange: (e) => onchange(e.target.checked) }));
-    pop.replaceChildren(
+    pop.replaceChildren(...[
       sel('Transition', opts.transition, TRANSITIONS, (v) => { opts.transition = v; el.className = el.className.replace(/tr-\w+/, `tr-${v}`); persist(); }),
       sel('Time per photo', opts.secs, [4, 6, 8, 12].map((n) => [n, `${n} seconds`]), (v) => { opts.secs = Number(v); persist(); }),
       chk('Show captions', opts.captions, (v) => { opts.captions = v; el.classList.toggle('no-captions', !v); persist(); }),
-      chk('Include videos', opts.videos, (v) => { opts.videos = v; queue = shuffle(pool()); pos = -1; persist(); }));
+      music?.kind === 'folder' ? chk('Change photos on the beat', opts.beat, (v) => { opts.beat = v; persist(); }) : null,
+      chk('Include videos', opts.videos, (v) => { opts.videos = v; queue = shuffle(pool()); pos = -1; persist(); })].filter(Boolean));
   }
   buildPop();
   optBtn.onclick = (ev) => { ev.stopPropagation(); pop.classList.toggle('open'); };

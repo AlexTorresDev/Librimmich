@@ -397,7 +397,9 @@ app.whenReady().then(() => {
     const files = listMusic();
     const f = files[Number(u.pathname.replace('/', ''))];
     if (!f) return new Response('not found', { status: 404 });
-    return net.fetch('file:///' + f.replace(/\\/g, '/'), { headers: req.headers.get('range') ? { Range: req.headers.get('range') } : {} });
+    const r = await net.fetch('file:///' + f.replace(/\\/g, '/'), { headers: req.headers.get('range') ? { Range: req.headers.get('range') } : {} });
+    const hd = new Headers(r.headers); hd.set('Access-Control-Allow-Origin', '*'); // so the beat detector may read the audio
+    return new Response(r.body, { status: r.status, headers: hd });
   });
 
   ipcMain.handle('settings:get', () => ({ serverUrl: settings.serverUrl, hasKey: !!settings.apiKey, musicFolder: settings.musicFolder, prefs: settings.prefs }));

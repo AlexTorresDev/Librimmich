@@ -114,6 +114,7 @@ class FolderPlayer {
     this.tracks = shuffle(tracks);
     this.i = 0;
     this.audio = new Audio();
+    this.audio.crossOrigin = 'anonymous'; // lets the beat detector read the sound
     this.audio.volume = 0.6;
     this.audio.addEventListener('ended', () => this.next());
     this.audio.addEventListener('error', () => this.next());
@@ -122,9 +123,37 @@ class FolderPlayer {
   start() { this.load(); }
   load() { this.audio.src = this.tracks[this.i % this.tracks.length].url; this.audio.play().catch(() => {}); this.onTrack?.(this.label); }
   next() { this.i++; this.load(); }
+  // Calls cb() on each drum/bass hit so the slideshow can change photo in time with the music.
+  onBeat(cb) {
+    try {
+      const ctx = this.actx = new AudioContext();
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      ctx.createMediaElementSource(this.audio).connect(an);
+      an.connect(ctx.destination);
+      const bins = new Uint8Array(an.frequencyBinCount);
+      const hist = [];
+      let last = 0;
+      const tick = () => {
+        if (this.dead) return;
+        this.raf = requestAnimationFrame(tick);
+        an.getByteFrequencyData(bins);
+        let e = 0;
+        for (let i = 1; i < 9; i++) e += bins[i]; // bass band, roughly 40–390 Hz
+        e /= 8;
+        const avg = hist.length ? hist.reduce((a, b) => a + b, 0) / hist.length : 0;
+        hist.push(e); if (hist.length > 45) hist.shift();
+        const now = performance.now();
+        if (e > 60 && e > avg * 1.25 && now - last > 300) { last = now; cb(); }
+      };
+      ctx.resume();
+      tick();
+    } catch { /* beat detection unavailable — the slideshow just uses its timer */ }
+  }
   setDuck(on) { this.audio.volume = on ? 0.1 : 0.6; }
   setMuted(m) { this.audio.muted = m; }
   stop() {
+    this.dead = true; cancelAnimationFrame(this.raf);
     const a = this.audio;
     let v = a.volume;
     const t = setInterval(() => { v -= 0.05; if (v <= 0) { clearInterval(t); a.pause(); a.src = ''; } else a.volume = v; }, 80);
