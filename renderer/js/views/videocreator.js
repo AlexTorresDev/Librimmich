@@ -484,6 +484,7 @@ export async function videoCreatorView(el) {
   const scrub = h('input', { type: 'range', class: 'vc-scrub', min: 0, max: 1000, value: 0 });
   const timeline = h('div', { class: 'vc-tl2' });
   const inspector = h('div', { class: 'vc-insp' });
+  const sheetShade = h('div', { class: 'vc-sheetshade', onclick: () => root.classList.remove('insp-open') }); // behind the settings sheet on phones
   const nameInp = h('input', { class: 'vc-name', value: project.name, placeholder: 'Project name', title: 'Rename your video', oninput: (e) => { project.name = e.target.value; saveDraft(); } });
   const SHAPES = [['9:16', 'Reel', 9 / 16, 'Tall video for Reels and Stories'], ['16:9', 'Wide', 16 / 9, 'Wide video for TV and YouTube'], ['1:1', 'Square', 1, 'Square video'], ['4:5', 'Portrait', 4 / 5, 'Portrait video for feeds']];
   const shapeBtns = h('div', { class: 'seg vc-shape' });
@@ -502,7 +503,9 @@ export async function videoCreatorView(el) {
 
   drawShape();
   root.append(
-    h('div', { class: 'vc-top' }, nameInp, shapeBtns, lenLbl,
+    h('div', { class: 'vc-top' },
+      h('button', { class: 'vc-close', title: 'Close the editor', html: icon('close', 20), onclick: () => { location.hash = '#/studio'; } }), // phones only: the editor covers the whole screen there
+      nameInp, shapeBtns, lenLbl,
       h('button', { class: 'btn', title: 'Start a new, empty video', onclick: () => { if (!project.clips.length || confirm('Clear the whole project?')) { stop(); const keep = project.aspect; project = newProject(); project.aspect = keep; project.name = nameInp.value; sk = sid = null; curT = 0; rebuildEngine(); saveDraft(); } } }, 'New'),
       exportBtn),
     h('div', { class: 'vc-main' },
@@ -517,7 +520,8 @@ export async function videoCreatorView(el) {
   const previewSize = () => { const [w, h2] = ASPECTS[project.aspect]; const k = 960 / Math.max(w, h2); return [Math.round(w * k), Math.round(h2 * k)]; };
   // the preview is a rounded "phone" frame, sized to fit the stage whatever the video shape
   function fitFrame() {
-    const [w, h2] = previewSize(), bw = stageBox.clientWidth - 28, bh = stageBox.clientHeight - 28;
+    const pad = window.innerWidth <= 900 ? 0 : 28; // on a phone the video goes edge to edge
+    const [w, h2] = previewSize(), bw = stageBox.clientWidth - pad, bh = stageBox.clientHeight - pad;
     if (bw <= 0 || bh <= 0) return;
     const k = Math.min(bw / w, bh / h2);
     frame.style.width = `${Math.floor(w * k)}px`; frame.style.height = `${Math.floor(h2 * k)}px`;
@@ -730,6 +734,7 @@ export async function videoCreatorView(el) {
     tbar.replaceChildren(...[
       tb('scissors', 'Split', 'Cut the selected clip, text or song at the playhead (S)', splitAtPlayhead, !sk),
       tb('trash', 'Delete', 'Delete the selected item (Delete)', removeSelected, !sk),
+      tb('edit', sk ? 'Edit' : 'Settings', 'Settings for the selected item and the whole video', () => root.classList.toggle('insp-open'), false, 'vc-phone'),
       au?.kind === 'file' ? tb('music', 'Choose part of song', 'Pick which part of this song plays', () => openSection(au), false, 'aud') : null,
       h('span', { class: 'vc-tip' }, TIPS[sk] || 'Click a clip, text or song to edit it'),
       h('span', { class: 'vc-zoom' }, h('span', {}, 'Zoom'), zoomInp)].filter(Boolean));
@@ -872,7 +877,7 @@ export async function videoCreatorView(el) {
   const check = (label, get, set) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: get(), onchange: (e) => set(e.target.checked) }), h('span', {}, label));
 
   function drawInspector() {
-    inspector.replaceChildren();
+    inspector.replaceChildren(h('button', { class: 'vc-inspclose vc-phone', onclick: () => root.classList.remove('insp-open') }, 'Done'));
     const c = selClip(), tx = selTxt(), au = selAud();
     const box = h('div', { class: 'vc-box' });
     if (c) {
@@ -954,6 +959,7 @@ export async function videoCreatorView(el) {
       proj.append(t1, t2);
     }
     inspector.append(box, proj);
+    if (!sheetShade.isConnected) root.append(sheetShade);
   }
 
   // drag text straight on the preview

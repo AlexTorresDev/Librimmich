@@ -763,3 +763,5 @@ body.selecting .jitem:hover img { transform: none; } body.selecting .jitem.picke
 .upd-box { margin: 4px 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
 .upd-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .upd-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .upd-row small { color: var(--muted); font-size: 12px; } .upd-row .btn { flex: none; }
 .upd-box .check { margin: 10px 0 0; align-items: flex-start; } .upd-box .check input { margin-top: 3px; }
+/* pieces that only exist for the phone layout of the web app (see web/public/web.css) */
+.vc-close, .vc-phone, .vc-sheetshade { display: none; }
