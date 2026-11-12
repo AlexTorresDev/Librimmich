@@ -96,7 +96,7 @@
       }
       return out;
     },
-    getSettings: async () => { const u = await me; if (!u) toLogin(); return { serverUrl: location.origin, hasKey: true, musicFolder: '', prefs: readPrefs(), web: true, user: u || {} }; },
+    getSettings: async () => { const u = await me; if (!u) toLogin(); return { serverUrl: location.origin, hasKey: true, musicFolder: '', prefs: { theme: 'system', ...readPrefs() }, web: true, user: u || {} }; },
     saveSettings: async (s) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...(s.prefs || {}) })); } catch { /* private mode */ } return true; },
     signOut: async () => { try { await fetch('/auth/logout', { method: 'POST', headers: HEAD }); } catch { /* signed out on this device anyway */ } memo.clear(); toLogin(); },
     setTheme: (t) => { document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#fbfbfc' : '#121214'); },
@@ -145,18 +145,50 @@
   if (touch) document.documentElement.classList.add('touch');
   if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) document.documentElement.classList.add('standalone');
   document.addEventListener('DOMContentLoaded', () => {
-    // a menu button that slides the side list in on narrow screens
-    const menu = document.createElement('button');
-    menu.id = 'menu-btn'; menu.className = 'icon-btn nodrag'; menu.title = 'Menu';
-    menu.innerHTML = '<svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+    // ---- tab bar (phones): the four main places, plus "More" which slides the rest up as a sheet ----
+    const TABS = [['#/photos', 'Library'], ['#/memories', 'Memories'], ['#/albums', 'Albums'], ['#/search', 'Search']];
+    const bar = document.createElement('nav'); bar.id = 'tabbar';
     const shade = document.createElement('div'); shade.id = 'menu-shade';
     const setMenu = (on) => document.body.classList.toggle('menu-open', on);
-    menu.onclick = () => setMenu(!document.body.classList.contains('menu-open'));
+    const tabs = TABS.map(([href, label]) => {
+      const item = document.querySelector(`#nav .nav-item[data-href="${href}"]`);
+      item?.classList.add('in-tabs');
+      const b = document.createElement('button');
+      b.dataset.href = href; b.innerHTML = `${item?.querySelector('svg')?.outerHTML || ''}<span>${label}</span>`;
+      b.onclick = () => { setMenu(false); if (location.hash === href) document.getElementById('content')?.scrollTo({ top: 0, behavior: 'smooth' }); else location.hash = href; };
+      bar.append(b); return b;
+    });
+    const more = document.createElement('button');
+    more.innerHTML = '<svg class="ico" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="16" cy="12" r=".9" fill="currentColor"/></svg><span>More</span>';
+    more.onclick = () => setMenu(!document.body.classList.contains('menu-open'));
+    bar.append(more);
+    const markTab = () => {
+      const at = location.hash || '#/photos';
+      const hit = tabs.find((b) => at === b.dataset.href || at.startsWith(b.dataset.href + '/'));
+      tabs.forEach((b) => b.classList.toggle('on', b === hit)); more.classList.toggle('on', !hit);
+    };
     shade.onclick = () => setMenu(false);
-    document.querySelector('.topbar')?.prepend(menu);
-    document.body.append(shade);
-    window.addEventListener('hashchange', () => setMenu(false));
+    document.body.append(bar, shade);
+    window.addEventListener('hashchange', () => { setMenu(false); markTab(); });
+    markTab(); setTimeout(markTab, 300); // the first page sets the address a moment after start
     document.querySelector('.sidebar')?.addEventListener('click', (e) => { if (e.target.closest('.nav-item')) setMenu(false); });
+
+    // ---- the small title in the top bar shows once the big title has scrolled away (or when a page has none) ----
+    const content = document.getElementById('content');
+    const titleState = () => {
+      document.body.classList.toggle('scrolled', content.scrollTop > 44);
+      document.body.classList.toggle('no-big-title', !content.querySelector('.page-head h1'));
+    };
+    content?.addEventListener('scroll', titleState, { passive: true });
+    if (content) new MutationObserver(titleState).observe(content, { childList: true, subtree: true });
+
+    // ---- swipe in from the left edge = back, as in any iOS app ----
+    let ex = -1, ey = 0;
+    document.addEventListener('touchstart', (e) => { const t = e.touches[0]; ex = e.touches.length === 1 && t.clientX < 24 && !e.target.closest('.viewer, .slideshow, .modal, .vc-tls') ? t.clientX : -1; ey = t.clientY; }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (ex < 0) return; const t = e.changedTouches[0], dx = t.clientX - ex, dy = Math.abs(t.clientY - ey); ex = -1;
+      if (dx > 70 && dy < 60 && getComputedStyle(document.getElementById('back-btn')).visibility !== 'hidden') history.back();
+    }, { passive: true });
 
     // swipe left / right in the photo viewer and slideshows = the arrow keys
     let sx = 0, sy = 0, st = 0, area = null;

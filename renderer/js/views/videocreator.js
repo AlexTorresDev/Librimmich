@@ -476,7 +476,7 @@ export async function videoCreatorView(el) {
     h('b', {}, 'Start your video'),
     h('span', {}, 'Add photos and clips, then music and text.'),
     h('button', { class: 'btn primary', onclick: () => addFromLibrary() }, 'Add photos & videos'),
-    h('button', { class: 'btn glass', onclick: () => fileInp.click() }, 'From this PC'));
+    h('button', { class: 'btn glass', onclick: () => fileInp.click() }, window.bridge.web ? 'From this device' : 'From this PC'));
   const frame = h('div', { class: 'vc-frame empty' }, canvas, h('div', { class: 'vc-bigplay', html: icon('play', 30) }), emptyBox);
   const stageBox = h('div', { class: 'vc-stage' }, frame);
   const playBtn = h('button', { class: 'icon-btn big vc-play', title: 'Play / pause (Space)', onclick: () => togglePlay() });

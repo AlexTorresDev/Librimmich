@@ -77,7 +77,7 @@ const PATCHES = {
   'index.html': (t) => patch('index.html', t, [
     [/^\s*<meta http-equiv="Content-Security-Policy".*\r?\n/m, ''],
     ['../node_modules/', 'node_modules/'],
-    ['width=device-width, initial-scale=1', 'width=device-width, initial-scale=1, viewport-fit=cover'],
+    ['width=device-width, initial-scale=1', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'],
     ['<link rel="stylesheet" href="styles.css">', `<link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="web/web.css">
   <link rel="manifest" href="web/manifest.webmanifest">
@@ -91,7 +91,7 @@ const PATCHES = {
     ['<script type="module" src="js/app.js"></script>', '<script src="web/bridge-web.js"></script>\n  <script type="module" src="js/app.js"></script>'],
   ]),
   'js/api.js': (t) => patch('js/api.js', t, [['immich://', '/_immich/']]),
-  'js/app.js': (t) => patch('js/app.js', t, [["img.src.startsWith('immich:')", "img.src.includes('/_immich/')"]]),
+  'js/app.js': (t) => patch('js/app.js', t, [["img.src.startsWith('immich:')", "img.src.includes('/_immich/')"], ['Match Windows', 'Match device']]),
 };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json' };
 // where a URL path may be read from; anything else is a 404
