@@ -740,3 +740,12 @@ body.selecting .jitem:hover img { transform: none; } body.selecting .jitem.picke
 .vc-secmini { display: block; width: 100%; height: 32px; margin-top: 10px; border-radius: 8px; background: var(--bg); color: var(--muted); cursor: pointer; touch-action: none; }
 .vc-secinfo { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .vc-secinfo b { color: var(--fg); font-size: 16px; margin-left: 4px; }
 .vc-secrow { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; } .vc-secplay { min-width: 104px; justify-content: center; background: var(--active); border-color: transparent; color: var(--accent); font-weight: 600; }
+/* beat sync + settings sub-labels */
+.vc-rb.beat i { background: rgba(255,55,95,.2); color: #ff5c7c; }
+.vc-part.beat { background: rgba(255,55,95,.12); } .vc-part.beat .btn.primary { background: #ff375f; flex: 1; justify-content: center; }
+.vc-beat { display: flex; flex-direction: column; gap: 10px; } .vc-beat .check { margin: 4px 0; align-items: flex-start; } .vc-beat .check input { margin-top: 3px; }
+.vc-bpm { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(255,55,95,.12); }
+.vc-bpm i { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: #ff375f; color: #fff; flex: none; }
+.vc-bpm span { display: flex; flex-direction: column; } .vc-bpm b { font-size: 16px; } .vc-bpm small { color: var(--muted); }
+.check-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.vc-part.beat .btn:not(.primary) { background: var(--bg-raise); }

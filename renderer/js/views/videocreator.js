@@ -11,7 +11,7 @@ const FILTER_NAMES = { none: 'None', vivid: 'Vivid', warm: 'Warm', bw: 'Black & 
 const INTRO = 2.6;
 const DRAFT_KEY = 'librimmich.studio.videoDraft';
 
-export const newProject = () => ({ name: 'My video', aspect: '9:16', transition: 'fade', transLen: 0.7, filter: 'none', kenburns: true, titleOn: false, title: '', subtitle: '', bg: 'blur', bgColor: '#000000', audios: [], texts: [], clips: [] });
+export const newProject = () => ({ name: 'My video', aspect: '9:16', transition: 'fade', transLen: 0.7, filter: 'none', kenburns: true, titleOn: false, title: '', subtitle: '', bg: 'blur', bgColor: '#000000', audios: [], texts: [], clips: [], beatSync: null, beats: [] });
 const clipLen = (c) => (c.kind === 'photo' ? c.dur : Math.max(0.2, c.tOut - c.tIn));
 let uid = 0;
 const newId = () => `c${Date.now().toString(36)}${(uid++).toString(36)}`;
@@ -45,6 +45,51 @@ function probeVideo(clip) {
     v.onerror = () => done({ dur: 0 });
     v.src = clipVideoSrc(clip);
   });
+}
+
+// ======================= beat finder =======================
+// Finds the beats of a song: how sharply the sound gets louder (mostly the bass) gives an "onset" curve, its
+// rhythm gives the tempo, and a best-path search then places one beat per period on the strongest hits.
+function findBeats(audio) {
+  const sr = audio.sampleRate, ch = audio.getChannelData(0), FPS = 100, hop = Math.round(sr / FPS), n = Math.floor(ch.length / hop);
+  if (n < FPS * 4) return { beats: [], bpm: 0 };
+  const low = new Float32Array(n), full = new Float32Array(n), a = 1 - Math.exp(-2 * Math.PI * 160 / sr);
+  let lp = 0;
+  for (let i = 0; i < n; i++) {
+    let el = 0, ef = 0;
+    for (let j = i * hop, e = j + hop; j < e; j++) { const v = ch[j]; lp += a * (v - lp); el += lp * lp; ef += v * v; }
+    low[i] = Math.log1p(200 * Math.sqrt(el / hop)); full[i] = Math.log1p(200 * Math.sqrt(ef / hop));
+  }
+  const raw = new Float32Array(n), pre = new Float64Array(n + 1);
+  for (let i = 1; i < n; i++) raw[i] = Math.max(0, low[i] - low[i - 1]) + 0.6 * Math.max(0, full[i] - full[i - 1]);
+  for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + raw[i];
+  const on = new Float32Array(n), W = FPS / 2; let sd = 0;
+  for (let i = 0; i < n; i++) { const lo = Math.max(0, i - W), hi = Math.min(n, i + W); const v = Math.max(0, raw[i] - (pre[hi] - pre[lo]) / (hi - lo)); on[i] = v; sd += v * v; }
+  sd = Math.sqrt(sd / n); if (!(sd > 1e-6)) return { beats: [], bpm: 0 };
+  for (let i = 0; i < n; i++) on[i] /= sd;
+  // tempo: the lag at which the onset curve best repeats, between 60 and 200 BPM, leaning towards ~120
+  let best = -1, P = 50;
+  for (let L = Math.round(FPS * 60 / 200); L <= FPS; L++) {
+    let sum = 0; for (let i = 0; i + 2 * L < n; i++) sum += on[i] * (on[i + L] + 0.5 * on[i + 2 * L]);
+    const wgt = Math.exp(-0.5 * (Math.log2(60 * FPS / L / 120) / 0.9) ** 2);
+    if (sum * wgt > best) { best = sum * wgt; P = L; }
+  }
+  // best path: each beat sits on a strong onset, about one period after the beat before it
+  const loc = new Float32Array(n); for (let i = 1; i < n - 1; i++) loc[i] = 0.25 * on[i - 1] + 0.5 * on[i] + 0.25 * on[i + 1];
+  const dMin = Math.max(1, Math.round(P / 2)), dMax = 2 * P, pen = new Float32Array(dMax + 1);
+  for (let d = dMin; d <= dMax; d++) pen[d] = -100 * Math.log(d / P) ** 2;
+  const cum = new Float32Array(n), back = new Int32Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    let bv = -Infinity, bi = -1;
+    for (let d = dMin; d <= dMax && i - d >= 0; d++) { const v = cum[i - d] + pen[d]; if (v > bv) { bv = v; bi = i - d; } }
+    if (bi >= 0 && bv > 0) { cum[i] = loc[i] + bv; back[i] = bi; } else cum[i] = loc[i];
+  }
+  let end = n - 1; for (let i = Math.max(0, n - P); i < n; i++) if (cum[i] > cum[end]) end = i;
+  const beats = []; for (let i = end; i >= 0; i = back[i]) beats.push(i / FPS);
+  beats.reverse();
+  if (beats.length < 8) return { beats: [], bpm: 0 };
+  const gaps = beats.slice(1).map((t, i) => t - beats[i]).sort((x, y) => x - y);
+  return { beats, bpm: Math.round(60 / gaps[gaps.length >> 1]) };
 }
 
 // ======================= the timeline engine =======================
@@ -148,6 +193,7 @@ class Engine {
       if (!fill) this.drawBackground(f);
       let k = fill ? Math.max(W / f.w, H / f.h) : Math.min(W / f.w, H / f.h);
       if (it.bmp && p.kenburns) k *= 1 + 0.06 * Math.min(1, local / Math.max(0.1, seg.len));
+      k *= this.pulse || 1; // beat sync: a small zoom kick on every beat
       ctx.filter = FILTER_CSS[p.filter] || 'none';
       ctx.drawImage(f.src, (W - f.w * k) / 2, (H - f.h * k) / 2, f.w * k, f.h * k);
       ctx.filter = 'none';
@@ -191,6 +237,12 @@ class Engine {
   draw(t) { this.drawScene(t); this.drawTexts(t); }
   drawScene(t) {
     const { ctx, W, H, p } = this;
+    this.pulse = 1;
+    if (p.beatSync?.pulse && p.beats?.length) { // time since the last beat -> a zoom that snaps in and eases out
+      const bt = p.beats; let lo = 0, hi = bt.length - 1, last = -1;
+      while (lo <= hi) { const m = (lo + hi) >> 1; if (bt[m] <= t) { last = m; lo = m + 1; } else hi = m - 1; }
+      if (last >= 0) this.pulse = 1 + 0.045 * Math.exp(-(t - bt[last]) * 9);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     if (!this.segs.length) {
       ctx.fillStyle = '#777'; ctx.font = `${H * 0.045}px "Segoe UI", sans-serif`; ctx.textAlign = 'center';
@@ -392,6 +444,7 @@ export async function videoCreatorView(el) {
   if (!Array.isArray(project.audios)) project.audios = project.music === 'ambient' ? [{ id: newId(), kind: 'ambient', name: 'Generated ambient', start: 0, end: null, off: 0, fi: 1, fo: 2, vol: 0.6 }] : [];
   if (!Array.isArray(project.texts)) project.texts = [];
   if (!project.clips.length) { project.texts = []; project.audios = []; } // nothing to put them on
+  project.beatSync = null; project.beats = []; // songs from files aren't kept in a draft, so neither is their beat sync
 
   // what is selected: a video 'clip', a 'text' overlay or an 'audio' block
   let sk = project.clips.length ? 'clip' : null, sid = project.clips[0]?.id || null;
@@ -433,6 +486,7 @@ export async function videoCreatorView(el) {
     railBtn('upload', 'This PC', 'Add photos and videos from this PC', () => fileInp.click(), 'media'),
     railBtn('music', 'Music', 'Add a song and choose which part of it plays', () => openMusic(), 'aud'),
     railBtn('text', 'Text', 'Add text at the playhead', () => addText(), 'txt'),
+    railBtn('beat', 'Beat sync', 'Change photos in time with the beat of your song', () => openBeatSync(), 'beat'),
     fileInp);
 
   drawShape();
@@ -517,7 +571,7 @@ export async function videoCreatorView(el) {
       } catch { /* storage unavailable */ }
     }, 400);
   }
-  const change = async (full) => { saveDraft(); if (full) await refresh(); else { eng.layout(); updateTime(); drawTimeline(); drawInspector(); await eng.seek(curT); } };
+  const change = async (full) => { applyBeatSync(); saveDraft(); if (full) await refresh(); else { eng.layout(); updateTime(); drawTimeline(); drawInspector(); await eng.seek(curT); } };
 
   async function addAssets(assets) {
     for (const a of assets) {
@@ -622,7 +676,8 @@ export async function videoCreatorView(el) {
         const peaks = new Float32Array(n); let max = 0.0001;
         for (let i = 0; i < n; i++) { let m = 0; const end = Math.min(ch.length, (i + 1) * block); for (let j = i * block; j < end; j += 3) { const v = Math.abs(ch[j]); if (v > m) m = v; } peaks[i] = m; if (m > max) max = m; }
         for (let i = 0; i < n; i++) peaks[i] /= max;
-        const w = { peaks, dur: audio.duration }; waves.set(url, w); if (!dead) drawTracks();
+        const w = { peaks, dur: audio.duration, ...findBeats(audio) }; waves.set(url, w);
+        if (!dead) { if (project.beatSync) change(false); else drawTracks(); }
         return w;
       } catch { return { peaks: null, dur: 0 }; } // undecodable audio: the block just shows without a waveform
     })());
@@ -702,6 +757,7 @@ export async function videoCreatorView(el) {
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
       if (!isT && getEnd() >= total - 0.05) b.end = null;
+      if (project.beatSync) { change(true); return; } // the song moved, so its beats did too
       saveDraft(); drawTracks(); drawInspector(); if (!playing) eng.draw(curT);
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
@@ -808,7 +864,8 @@ export async function videoCreatorView(el) {
     const box = h('div', { class: 'vc-box' });
     if (c) {
       box.append(h('div', { class: 'pe-sub' }, c.kind === 'video' ? 'Video clip' : 'Photo'), h('div', { class: 'vc-cname' }, c.name));
-      if (c.kind === 'photo') box.append(slider('Duration', () => c.dur, (v) => { c.dur = v; }, 0.5, 15, 0.5, (v) => `${v}s`));
+      if (c.kind === 'photo' && project.beatSync?.auto) box.append(h('p', { class: 'pe-hint' }, 'Beat sync sets how long this photo shows. Turn it off on the song to set lengths by hand.'));
+      else if (c.kind === 'photo') box.append(slider('Duration', () => c.dur, (v) => { c.dur = v; }, 0.5, 15, 0.5, (v) => `${v}s`));
       else {
         const max = c.srcDur || 60;
         box.append(
@@ -846,6 +903,14 @@ export async function videoCreatorView(el) {
         box.append(h('div', { class: 'vc-part' },
           h('span', {}, `Plays ${fmtDuration(au.off || 0)} – ${fmtDuration((au.off || 0) + len)}${song ? ` of ${fmtDuration(song)}` : ''}`),
           h('button', { class: 'btn primary', onclick: () => openSection(au) }, h('i', { html: icon('music', 15) }), 'Choose part of song')));
+      }
+      if (au.kind === 'file') {
+        const bs = project.beatSync?.id === au.id ? project.beatSync : null, bpm = waves.get(au.url)?.bpm;
+        box.append(h('div', { class: 'vc-part beat' },
+          h('span', {}, bs ? `Beat sync is on: a new photo every ${bs.every === 1 ? 'beat' : `${bs.every} beats`}${bpm ? ` (${bpm} BPM)` : ''}` : 'Change photos in time with this song'),
+          h('div', { class: 'pe-btnrow' },
+            h('button', { class: 'btn primary', onclick: () => openBeatSync(au) }, h('i', { html: icon('beat', 15) }), bs ? 'Beat options' : 'Match photos to the beat'),
+            bs ? h('button', { class: 'btn', onclick: () => { project.beatSync = null; change(false); } }, 'Turn off') : null)));
       }
       box.append(
         lslider('Volume', () => Math.round((au.vol ?? 1) * 100), (v) => { au.vol = v / 100; }, 0, 100, 1, (v) => `${v}%`),
@@ -930,6 +995,77 @@ export async function videoCreatorView(el) {
       h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: close }, 'Close'))));
     document.getElementById('overlay-root').append(modal);
     paint(); load();
+  }
+
+  // ---------- beat sync: photos change on the beats of a song ----------
+  /** Works out where the song's beats fall in the video and (when beat sync is on) sets clip lengths so cuts land on them. */
+  function applyBeatSync(force = false) {
+    const bs = project.beatSync; if (!bs) { project.beats = []; return; }
+    const b = project.audios.find((x) => x.id === bs.id);
+    if (!b) { project.beatSync = null; project.beats = []; return; }
+    const w = waves.get(b.url); if (!w?.beats?.length) return; // still listening to the song
+    const beats = []; for (const t of w.beats) { const v = b.start + (t - (b.off || 0)); if (v >= b.start - 0.001) beats.push(v); }
+    project.beats = beats;
+    if (!bs.auto && !force) return;
+    const tl = project.transition === 'cut' ? 0 : project.transLen, N = bs.every, MIN = 0.35;
+    let start = project.titleOn && (project.title || project.subtitle) && project.clips.length ? INTRO : 0, prevLen = null, base = -1;
+    const firstAt = (t) => { let lo = 0, hi = beats.length; while (lo < hi) { const m = (lo + hi) >> 1; if (beats[m] < t) lo = m + 1; else hi = m; } return lo; }; // index of the first beat at or after t
+    for (const c of project.clips) {
+      const len = clipLen(c);
+      if (prevLen != null) start -= Math.min(tl, prevLen * 0.8, len * 0.8); // clips overlap by the transition
+      if (base < 0) base = firstAt(start - 0.05);
+      if (c.kind === 'photo') {
+        let i = firstAt(start + MIN + tl / 2); i = base + Math.ceil(Math.max(1, i - base) / N) * N; // next beat on the every-N grid
+        if (i < beats.length) { c.dur = Math.max(0.3, Math.min(60, beats[i] + tl / 2 - start)); base = i; }
+      } else if (bs.trimVideos) {
+        let i = firstAt(start + len - tl / 2 + 0.02) - 1; i = base + Math.floor((i - base) / N) * N;     // last grid beat inside the clip
+        if (i > base && i < beats.length && beats[i] + tl / 2 - start >= Math.max(MIN, 0.6)) { c.tOut = c.tIn + (beats[i] + tl / 2 - start); base = i; }
+      }
+      prevLen = clipLen(c); start += prevLen;
+    }
+  }
+
+  async function openBeatSync(song = null) {
+    const b = song || (selAud()?.kind === 'file' ? selAud() : null) || project.audios.find((x) => x.id === project.beatSync?.id) || project.audios.find((x) => x.kind === 'file');
+    if (!b) { toast('Add a song first. Beat sync follows the beat of your music.'); if (project.clips.length) openMusic(); return; }
+    if (playing) stop();
+    const cur = project.beatSync?.id === b.id ? project.beatSync : null;
+    const o = { every: 2, cuts: 'cut', trimVideos: false, pulse: false, auto: true, ...(cur || {}), id: b.id };
+    if (!cur) o.cuts = 'cut';
+    const body = h('div', { class: 'vc-beat' }, h('p', { class: 'pe-hint' }, 'Listening to the song to find its beat…'));
+    const go = h('button', { class: 'btn primary', disabled: true }, cur ? 'Update' : 'Match to the beat');
+    const close = () => modal.remove();
+    const modal = h('div', { class: 'modal', onclick: (e) => { if (e.target === modal) close(); } }, h('div', { class: 'modal-card vc-music' },
+      h('h2', {}, 'Match photos to the beat'), h('p', { class: 'lead' }, b.name), body,
+      h('div', { class: 'modal-actions' },
+        cur ? h('button', { class: 'btn', onclick: () => { close(); project.beatSync = null; change(false); } }, 'Turn off') : null,
+        h('button', { class: 'btn', onclick: close }, 'Cancel'), go)));
+    document.getElementById('overlay-root').append(modal);
+    const w = await ensureWave(b.url);
+    if (!modal.isConnected) return;
+    if (!w.beats?.length) { body.replaceChildren(h('p', { class: 'pe-hint' }, 'No steady beat was found in this song, so photos can’t be matched to it. Songs with clear drums or bass work best.')); return; }
+    const beatLen = 60 / w.bpm;
+    const draw = () => {
+      const pick = (opts, key) => h('div', { class: 'pe-chips' }, opts.map(([v, l]) => h('button', { class: `chip${o[key] === v ? ' on' : ''}`, onclick: () => { o[key] = v; draw(); } }, l)));
+      const chk = (key, label, sub) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o[key], onchange: (e) => { o[key] = e.target.checked; } }), h('span', {}, label, sub ? h('small', { class: 'check-sub' }, sub) : null));
+      body.replaceChildren(
+        h('div', { class: 'vc-bpm' }, h('i', { html: icon('beat', 20) }), h('span', {}, h('b', {}, `${w.bpm} beats a minute`), h('small', {}, `Each photo shows for about ${(beatLen * o.every).toFixed(1)} seconds`))),
+        h('div', { class: 'pe-sub' }, 'New photo every'),
+        pick([[1, '1 beat'], [2, '2 beats'], [4, '4 beats'], [8, '8 beats'], [16, '16 beats']], 'every'),
+        h('div', { class: 'pe-sub' }, 'How photos change'),
+        pick([['cut', 'Sharp cut'], ['fade', 'Quick fade'], ['keep', 'Keep my transition']], 'cuts'),
+        chk('pulse', 'Pulse on every beat', 'The picture gives a small zoom kick in time with the music.'),
+        chk('trimVideos', 'Trim video clips to the beat too', 'Each video clip is shortened so it ends on a beat.'),
+        chk('auto', 'Keep it matched automatically', 'Stays in time when you add, remove or reorder photos, or move the song.'));
+    };
+    draw(); go.disabled = false;
+    go.onclick = () => {
+      close();
+      if (o.cuts === 'cut') project.transition = 'cut'; else if (o.cuts === 'fade') { project.transition = 'fade'; project.transLen = 0.2; }
+      project.beatSync = { ...o };
+      applyBeatSync(true); change(true);
+      toast(`Photos now change every ${o.every === 1 ? 'beat' : `${o.every} beats`}.`);
+    };
   }
 
   // Like Reels: the box in the middle stays put and the song slides underneath it. Whatever is inside the box plays.

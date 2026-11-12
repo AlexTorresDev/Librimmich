@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('bridge', {
   onFullscreen: (cb) => ipcRenderer.on('fullscreen', (_e, v) => cb(v)),
   uploadAsset: (opts) => ipcRenderer.invoke('asset:upload', opts),
   checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+  onUpdateReady: (cb) => ipcRenderer.on('update:ready', (_e, v) => cb(v)),
   version: () => ipcRenderer.invoke('app:version'),
   reveal: (p) => ipcRenderer.invoke('shell:reveal', p),
   onOffline: (cb) => ipcRenderer.on('offline', (_e, v) => cb(v)),

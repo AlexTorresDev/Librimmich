@@ -63,6 +63,7 @@ function buildChrome() {
   drawSavedNav();
   window.addEventListener('savedsearches', drawSavedNav);
   window.bridge.onOffline((off) => $('#offline').classList.toggle('on', off));
+  window.bridge.onUpdateReady?.((v) => toast(`Librimmich v${v} is downloaded. It installs when you close the app.`));
   $('#settings-btn').innerHTML = `${icon('gear', 18)}<span>Settings</span>`;
   $('#settings-btn').onclick = () => showSettings();
   $('#back-btn').innerHTML = icon('back', 18);
@@ -141,6 +142,7 @@ async function showSettings({ firstRun = false } = {}) {
   const trans = h('select', {}, TRANSITIONS.map(([v, l]) => h('option', { value: v, selected: (s.prefs.slideTransition || 'fade') === v }, l)));
   const capt = h('input', { type: 'checkbox', checked: s.prefs.slideCaptions !== false });
   const vids = h('input', { type: 'checkbox', checked: s.prefs.slideVideos !== false });
+  const autoUp = h('input', { type: 'checkbox', checked: s.prefs.autoUpdate === true });
   const cacheLabel = h('small', {}, 'Calculating…');
   window.bridge.cacheStats().then((c) => { cacheLabel.textContent = `Saved on this PC: ${((c.thumbs + c.api) / 1048576).toFixed(0)} MB of thumbnails and lists (lets the app open instantly and work offline).`; });
   const perms = h('div', { class: 'perm-list' });
@@ -157,7 +159,7 @@ async function showSettings({ firstRun = false } = {}) {
       const apiKey = key.value.trim() || (s.hasKey && url.value.trim() === s.serverUrl ? null : '');
       if (apiKey === '') throw new Error('Please enter an API key.');
       if (apiKey) { await window.bridge.testConnection(url.value.trim(), apiKey); }
-      await window.bridge.saveSettings({ serverUrl: url.value.trim(), ...(apiKey ? { apiKey } : {}), prefs: { slideSeconds: Number(secs.value), slideTransition: trans.value, slideCaptions: capt.checked, slideVideos: vids.checked, music: music.checked, theme: theme.value } });
+      await window.bridge.saveSettings({ serverUrl: url.value.trim(), ...(apiKey ? { apiKey } : {}), prefs: { slideSeconds: Number(secs.value), slideTransition: trans.value, slideCaptions: capt.checked, slideVideos: vids.checked, music: music.checked, autoUpdate: autoUp.checked, theme: theme.value } });
       applyTheme(theme.value);
       overlay.remove();
       route();
@@ -174,6 +176,7 @@ async function showSettings({ firstRun = false } = {}) {
     h('label', { class: 'check' }, capt, h('span', {}, 'Show captions (place and date) in slideshows')),
     h('label', { class: 'check' }, vids, h('span', {}, 'Include videos in slideshows')),
     field('Theme', theme),
+    firstRun ? null : h('label', { class: 'check' }, autoUp, h('span', {}, 'Install updates automatically', h('small', { class: 'check-sub' }, 'New versions download quietly and install when you close the app. The portable version always asks.'))),
     h('label', { class: 'check' }, music, h('span', {}, 'Play music during slideshows')),
     h('div', { class: 'field' }, h('button', { type: 'button', class: 'btn', html: `${icon('music', 16)} Choose music folder…`, onclick: async () => {
       const n = await window.bridge.pickMusicFolder();
