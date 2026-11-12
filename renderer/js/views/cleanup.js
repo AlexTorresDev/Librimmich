@@ -450,11 +450,11 @@ export async function cleanupMonthView(el, { key }) {
         : `${plural(ids2.length, 'item')}${bytes ? ` (${fmtBytes(bytes)})` : ''} will be moved to Immich’s trash. You can restore them from Trash in Immich until it’s emptied.`);
       const modal = h('div', { class: 'modal' }, h('div', { class: 'modal-card' },
         h('h2', {}, `Delete ${plural(ids2.length, 'item')}?`), msg, h('div', { class: 'modal-actions' }, cancel, ok)));
+      let done = 0; // kept outside the click handler so "Try again" resumes after the chunks that already went through
       ok.onclick = async () => {
         ok.disabled = cancel.disabled = true;
-        let done = 0;
         try {
-          for (let i = 0; i < ids2.length; i += 100) {
+          for (let i = done; i < ids2.length; i += 100) {
             const chunk = ids2.slice(i, i + 100);
             ok.textContent = `Deleting… ${done}/${ids2.length}`;
             await api('/assets', { method: 'DELETE', body: { ids: chunk, force } });

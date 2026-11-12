@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, protocol, safeStorage, shell, dialog, net, 
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const { checkForUpdates, startAutoUpdate } = require('./updater');
@@ -397,7 +398,7 @@ app.whenReady().then(() => {
     const files = listMusic();
     const f = files[Number(u.pathname.replace('/', ''))];
     if (!f) return new Response('not found', { status: 404 });
-    const r = await net.fetch('file:///' + f.replace(/\\/g, '/'), { headers: req.headers.get('range') ? { Range: req.headers.get('range') } : {} });
+    const r = await net.fetch(pathToFileURL(f).href, { // pathToFileURL escapes #, %, ? and spaces in file names headers: req.headers.get('range') ? { Range: req.headers.get('range') } : {} });
     const hd = new Headers(r.headers); hd.set('Access-Control-Allow-Origin', '*'); // so the beat detector may read the audio
     return new Response(r.body, { status: r.status, headers: hd });
   });
