@@ -143,6 +143,21 @@ async function showSettings({ firstRun = false } = {}) {
   const capt = h('input', { type: 'checkbox', checked: s.prefs.slideCaptions !== false });
   const vids = h('input', { type: 'checkbox', checked: s.prefs.slideVideos !== false });
   const autoUp = h('input', { type: 'checkbox', checked: s.prefs.autoUpdate === true });
+  const upMsg = h('small', {}, 'Updates are checked for you every few hours.');
+  const upBtn = h('button', { type: 'button', class: 'btn', html: `${icon('download', 16)} Check for updates`, onclick: async () => {
+    upBtn.disabled = true; upMsg.textContent = 'Checking…';
+    let r; try { r = await window.bridge.checkUpdate(); } catch (e) { r = { status: 'error', error: e.message }; }
+    upBtn.disabled = false;
+    upMsg.textContent = {
+      current: 'You have the latest version.',
+      declined: `Version ${r?.latest} is available. Check again when you want to install it.`,
+      ready: `Version ${r?.latest} is downloaded. It installs when you close the app.`,
+      downloaded: `Version ${r?.latest} is in your Downloads folder.`,
+      installing: `Installing version ${r?.latest}…`,
+      busy: 'Already checking or downloading an update…',
+      error: `Could not check for updates: ${r?.error || 'no connection'}`,
+    }[r?.status] || 'Could not check for updates.';
+  } });
   const cacheLabel = h('small', {}, 'Calculating…');
   window.bridge.cacheStats().then((c) => { cacheLabel.textContent = `Saved on this PC: ${((c.thumbs + c.api) / 1048576).toFixed(0)} MB of thumbnails and lists (lets the app open instantly and work offline).`; });
   const perms = h('div', { class: 'perm-list' });
@@ -166,7 +181,9 @@ async function showSettings({ firstRun = false } = {}) {
     } catch (err) { msg.textContent = err.message || String(err); }
   } },
     h('h2', {}, firstRun ? 'Connect to Immich' : 'Settings'),
-    firstRun ? null : h('p', { class: 'ver' }, ver, ' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); window.bridge.checkUpdate(); } }, 'Check for updates')),
+    firstRun ? null : h('div', { class: 'upd-box' },
+      h('div', { class: 'upd-row' }, h('div', {}, h('b', {}, ver), upMsg), upBtn),
+      h('label', { class: 'check' }, autoUp, h('span', {}, 'Install updates automatically', h('small', { class: 'check-sub' }, 'New versions download quietly and install when you close the app. The portable version always asks.')))),
     firstRun ? h('p', { class: 'lead' }, 'Enter your server address and an API key (Immich → Account Settings → API Keys). Your key is stored encrypted on this PC.') : null,
     field('Server URL', url),
     field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),
@@ -176,7 +193,6 @@ async function showSettings({ firstRun = false } = {}) {
     h('label', { class: 'check' }, capt, h('span', {}, 'Show captions (place and date) in slideshows')),
     h('label', { class: 'check' }, vids, h('span', {}, 'Include videos in slideshows')),
     field('Theme', theme),
-    firstRun ? null : h('label', { class: 'check' }, autoUp, h('span', {}, 'Install updates automatically', h('small', { class: 'check-sub' }, 'New versions download quietly and install when you close the app. The portable version always asks.'))),
     h('label', { class: 'check' }, music, h('span', {}, 'Play music during slideshows')),
     h('div', { class: 'field' }, h('button', { type: 'button', class: 'btn', html: `${icon('music', 16)} Choose music folder…`, onclick: async () => {
       const n = await window.bridge.pickMusicFolder();
