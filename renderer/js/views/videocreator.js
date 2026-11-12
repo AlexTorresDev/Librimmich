@@ -494,7 +494,7 @@ export async function videoCreatorView(el) {
   const railBtn = (ic, label, title, fn, cls) => h('button', { class: `vc-rb ${cls}`, title, onclick: fn }, h('i', { html: icon(ic, 20) }), h('span', {}, label));
   const rail = h('div', { class: 'vc-rail' },
     railBtn('photos', 'Library', 'Add photos and videos from your Immich library', () => addFromLibrary(), 'media'),
-    railBtn('upload', 'This PC', 'Add photos and videos from this PC', () => fileInp.click(), 'media'),
+    railBtn('upload', window.bridge.web ? 'Files' : 'This PC', 'Add photos and videos from this device', () => fileInp.click(), 'media'),
     railBtn('music', 'Music', 'Add a song and choose which part of it plays', () => openMusic(), 'aud'),
     railBtn('text', 'Text', 'Add text at the playhead', () => addText(), 'txt'),
     railBtn('beat', 'Beat sync', 'Change photos in time with the beat of your song', () => openBeatSync(), 'beat'),
@@ -994,15 +994,15 @@ export async function videoCreatorView(el) {
       q.style.display = tracks.length > 6 ? '' : 'none';
       list.replaceChildren(...(hits.length
         ? hits.slice(0, 300).map((t) => h('button', { class: 'vc-mrow', onclick: () => { close(); addAudio(t); } }, h('i', { html: icon('music', 16) }), h('span', {}, t.name), h('em', {}, 'Use')))
-        : [h('p', { class: 'pe-hint vc-mnone' }, tracks.length ? 'No song matches.' : 'Choose your music folder and its songs will be listed here.')]));
+        : [h('p', { class: 'pe-hint vc-mnone' }, tracks.length ? 'No song matches.' : window.bridge.web ? '' : 'Choose your music folder and its songs will be listed here.')]));
     };
     const load = async () => { try { tracks = (await window.bridge.listMusic()) || []; } catch { tracks = []; } paint(); };
     const src = (ic, title, sub, fn) => h('button', { class: 'vc-msrc', onclick: fn }, h('i', { html: icon(ic, 20) }), h('span', {}, h('b', {}, title), h('small', {}, sub)));
     const modal = h('div', { class: 'modal', onclick: (e) => { if (e.target === modal) close(); } }, h('div', { class: 'modal-card vc-music' },
       h('h2', {}, 'Add music'), h('p', { class: 'lead' }, 'Pick a song, then choose which part of it plays.'),
       h('div', { class: 'vc-msrcs' },
-        src('upload', 'Song from this PC', 'MP3, M4A, WAV…', () => pcInp.click()),
-        src('folder', 'Music folder', 'Choose where your songs are', async () => { try { await window.bridge.pickMusicFolder(); } catch { /* cancelled */ } load(); }),
+        src('upload', window.bridge.web ? 'Song from this device' : 'Song from this PC', 'MP3, M4A, WAV…', () => pcInp.click()),
+        window.bridge.web ? null : src('folder', 'Music folder', 'Choose where your songs are', async () => { try { await window.bridge.pickMusicFolder(); } catch { /* cancelled */ } load(); }),
         src('memories', 'Soft ambient', 'Made for you, no file needed', () => { close(); addAmbient(); })),
       pcInp, q, list,
       h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: close }, 'Close'))));

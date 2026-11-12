@@ -181,24 +181,27 @@ async function showSettings({ firstRun = false } = {}) {
     } catch (err) { msg.textContent = err.message || String(err); }
   } },
     h('h2', {}, firstRun ? 'Connect to Immich' : 'Settings'),
-    firstRun ? null : h('div', { class: 'upd-box' },
+    s.web ? h('div', { class: 'upd-box' }, h('div', { class: 'upd-row' },
+      h('div', {}, h('b', {}, `Signed in as ${s.user?.name || 'you'}`), h('small', {}, s.user?.email || '')),
+      h('button', { type: 'button', class: 'btn', onclick: () => window.bridge.signOut() }, 'Sign out'))) : null,
+    firstRun || s.web ? null : h('div', { class: 'upd-box' },
       h('div', { class: 'upd-row' }, h('div', {}, h('b', {}, ver), upMsg), upBtn),
       h('label', { class: 'check' }, autoUp, h('span', {}, 'Install updates automatically', h('small', { class: 'check-sub' }, 'New versions download quietly and install when you close the app. The portable version always asks.')))),
     firstRun ? h('p', { class: 'lead' }, 'Enter your server address and an API key (Immich → Account Settings → API Keys). Your key is stored encrypted on this PC.') : null,
-    field('Server URL', url),
-    field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),
-    h('hr'),
+    s.web ? null : field('Server URL', url),
+    s.web ? null : field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),
+    s.web ? null : h('hr'),
     field('Slideshow speed', secs),
     field('Slideshow transition', trans),
     h('label', { class: 'check' }, capt, h('span', {}, 'Show captions (place and date) in slideshows')),
     h('label', { class: 'check' }, vids, h('span', {}, 'Include videos in slideshows')),
     field('Theme', theme),
     h('label', { class: 'check' }, music, h('span', {}, 'Play music during slideshows')),
-    h('div', { class: 'field' }, h('button', { type: 'button', class: 'btn', html: `${icon('music', 16)} Choose music folder…`, onclick: async () => {
+    h('div', { class: 'field desk-only' }, h('button', { type: 'button', class: 'btn', html: `${icon('music', 16)} Choose music folder…`, onclick: async () => {
       const n = await window.bridge.pickMusicFolder();
       if (n != null) { folderLabel.textContent = n ? `Found ${n} tracks. They’ll shuffle during slideshows.` : 'No audio files found in that folder.'; }
     } }), folderLabel),
-    firstRun ? null : h('div', { class: 'field' },
+    firstRun ? null : h('div', { class: 'field desk-only' },
       h('div', { class: 'row-btns' },
         h('button', { type: 'button', class: 'btn', onclick: async () => {
           perms.textContent = 'Checking…';
@@ -212,9 +215,10 @@ async function showSettings({ firstRun = false } = {}) {
     h('div', { class: 'modal-actions' },
       firstRun ? null : h('button', { type: 'button', class: 'btn', onclick: () => overlay.remove() }, 'Close'),
       h('button', { type: 'submit', class: 'btn primary' }, firstRun ? 'Connect' : 'Save')));
+  if (s.web) card.querySelectorAll('.desk-only').forEach((e) => e.remove()); // the web app has no folders or saved data on this device
   const overlay = h('div', { class: 'modal' }, card);
   $('#overlay-root').append(overlay);
-  url.focus();
+  if (!s.web) url.focus();
 }
 
 function applyTheme(t) {

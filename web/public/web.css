@@ -1,0 +1,70 @@
+/* Web app overrides on top of the desktop styles: no window buttons to dodge, phone and tablet layout, touch. */
+html.web .topbar { padding-right: 20px; }
+html.web .v-top { padding-right: 22px; }
+html.web * { -webkit-tap-highlight-color: transparent; }
+html.web body { overscroll-behavior: none; }
+#menu-btn, #menu-shade { display: none; }
+
+/* keep clear of the notch and the home bar when installed on the home screen */
+html.web #app { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+html.web .page { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+html.web .toast { bottom: calc(30px + env(safe-area-inset-bottom)); max-width: 92vw; text-align: center; }
+html.web .v-top, html.web .slideshow { padding-top: env(safe-area-inset-top); }
+
+/* fingers need bigger targets, and there is no hover to reveal things */
+html.touch .jitem .selck { opacity: .85; }
+html.touch .nav-item { height: 42px; font-size: 15px; }
+html.touch .icon-btn { width: 40px; height: 40px; }
+html.touch .btn { height: 38px; }
+html.touch .vc-clip .ce { width: 18px; } html.touch .vc-seg .hd { width: 16px; background: rgba(255,255,255,.5); }
+html.touch .slideshow { cursor: auto; }
+html.touch input, html.touch select, html.touch textarea { font-size: 16px; } /* smaller text makes iPhones zoom the page on focus */
+
+/* ---------------- tablets in portrait and phones ---------------- */
+@media (max-width: 900px) {
+  #app { grid-template-columns: minmax(0, 1fr); }
+  #menu-btn { display: inline-grid; }
+  .sidebar { position: fixed; z-index: 180; top: 0; bottom: 0; left: 0; width: min(280px, 82vw); padding-top: env(safe-area-inset-top); padding-bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-105%); transition: transform .25s ease; box-shadow: 0 0 60px rgba(0,0,0,.5); overflow-y: auto; }
+  body.menu-open .sidebar { transform: none; }
+  #menu-shade { position: fixed; inset: 0; z-index: 170; background: rgba(0,0,0,.5); backdrop-filter: blur(3px); }
+  body.menu-open #menu-shade { display: block; }
+  .topbar { gap: 6px; padding-left: 8px; padding-right: 10px !important; }
+  .search { width: auto; flex: 1 1 120px; max-width: 280px; min-width: 0; }
+  #fs-btn { display: none; }
+  .page { padding-left: 10px; padding-right: 10px; }
+  .page-head { flex-wrap: wrap; gap: 10px; margin-top: 4px; } .page-head h1 { font-size: 24px; }
+  .timeline { display: none; } .stream { margin-right: 0; }
+  .topbar h1 { display: none; } .search { margin-left: auto; max-width: none; flex: 1 1 auto; }
+
+  /* photo viewer: use the whole screen, details slide over the picture */
+  .v-stage { padding: 52px 0 0; }
+  .v-nav { display: none; }
+  .v-info { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; }
+  .viewer.with-info .v-info { width: min(340px, 88vw); box-shadow: -20px 0 60px rgba(0,0,0,.6); }
+
+  .selbar { left: 8px; right: 8px; transform: none; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: none; overflow-x: auto; justify-content: flex-start; border-radius: 18px; }
+  .modal-card, .modal-card.vc-music, .modal-card.vc-sec { width: 94vw; padding: 20px 18px; max-height: 88vh; }
+  .st-cards { grid-template-columns: minmax(0, 1fr); }
+
+  /* Video Creator: preview on top, add buttons in a row, then the timeline, then the settings */
+  .vc { height: auto; min-height: 0; }
+  .vc-top { flex-wrap: wrap; row-gap: 8px; } .vc-name { flex: 1 1 100px; min-width: 0; } .btn.vc-export { padding: 0 16px; } .vc-shape { order: 5; width: 100%; justify-content: space-between; } .vc-shape button { flex: 1; justify-content: center; padding: 6px 4px; }
+  .vc-len { display: none; }
+  .vc-main { display: contents; }
+  .vc-rail { order: 2; flex-direction: row; align-self: stretch; justify-content: space-around; padding: 6px; }
+  .vc-rb { flex: 1; } .vc-rb span { white-space: nowrap; }
+  .vc-previewcol { order: 1; } .vc-stage { flex: none; height: 52vh; min-height: 300px; }
+  .vc-insp { order: 4; overflow: visible; padding: 0; }
+  .vc-tl2 { order: 3; } .vc-tip, .vc-zoom span { display: none; } .vc-tbar { flex-wrap: nowrap; overflow-x: auto; } .vc-zoom { margin-left: auto; }
+  .vc-tls { -webkit-overflow-scrolling: touch; }
+  .vc-msrcs { grid-template-columns: repeat(2, 1fr); }
+  .vc-secrow .btn { flex: 1; justify-content: center; }
+
+  /* Photo editor: picture on top, tools underneath */
+  .pe-main, .pe-wrap { display: flex !important; flex-direction: column; height: auto !important; }
+}
+@media (max-width: 520px) {
+  .cr-input { font-size: 17px; }
+  .cr-actions { flex-wrap: wrap; }
+  .hero-btns { flex-wrap: wrap; }
+}

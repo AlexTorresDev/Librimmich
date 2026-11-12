@@ -1,0 +1,19 @@
+:root { color-scheme: dark; --bg: #121214; --card: #202024; --fg: #f2f2f4; --muted: #9a9aa3; --line: rgba(255,255,255,.1); --accent: #0a84ff; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #f1f1f4; --card: #fff; --fg: #1d1d1f; --muted: #6e6e75; --line: rgba(0,0,0,.12); } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); background: radial-gradient(900px 600px at 20% 0%, rgba(10,132,255,.22), transparent 60%), radial-gradient(800px 600px at 100% 100%, rgba(124,92,255,.22), transparent 60%), var(--bg); color: var(--fg); font: 16px/1.45 "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+.card { width: min(400px, 100%); padding: 32px 28px 22px; border-radius: 26px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.35); text-align: center; }
+.logo { border-radius: 18px; display: block; margin: 0 auto 12px; }
+h1 { margin: 0; font-size: 26px; letter-spacing: -.3px; }
+.lead { margin: 4px 0 22px; color: var(--muted); }
+form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+#by-account, #by-key { display: flex; flex-direction: column; gap: 14px; } [hidden] { display: none !important; }
+label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+input { height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; outline: none; }
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(10,132,255,.25); }
+.hint { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); }
+.msg { min-height: 20px; margin: 0; font-size: 14px; color: #ff6b61; }
+.go { height: 50px; border: 0; border-radius: 999px; background: linear-gradient(135deg, #0a84ff, #7c5cff); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.go:disabled { opacity: .6; }
+.link { margin-top: 14px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; padding: 8px; }

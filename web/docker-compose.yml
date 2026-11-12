@@ -1,0 +1,19 @@
+# Librimmich web app next to Immich. From the repository root:
+#   docker compose -f web/docker-compose.yml up -d --build
+# then open http://<this-server>:2284 and sign in with your Immich account.
+services:
+  librimmich-web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "2284:2284"
+    environment:
+      # where this container can reach Immich: its address on your network, or http://immich-server:2283
+      # if you add this service to Immich's own compose file
+      IMMICH_URL: "http://192.168.1.10:2283"
+    volumes:
+      - librimmich-web-data:/data   # keeps people signed in across restarts
+volumes:
+  librimmich-web-data:

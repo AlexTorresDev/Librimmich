@@ -1,0 +1,9 @@
+.git
+node_modules
+installers
+release
+dist
+build-out
+firetv
+web/data
+*.log

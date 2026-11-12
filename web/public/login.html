@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Librimmich</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="web/manifest.webmanifest">
+  <link rel="icon" href="web/icon.png">
+  <link rel="apple-touch-icon" href="web/icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Librimmich">
+  <meta name="theme-color" content="#121214">
+  <link rel="stylesheet" href="web/login.css">
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="web/icon.png" alt="" width="72" height="72">
+    <h1>Librimmich</h1>
+    <p class="lead" id="lead">Sign in with your Immich account</p>
+    <form id="form" autocomplete="on">
+      <div id="by-account">
+        <label>Email<input id="email" type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required></label>
+        <label>Password<input id="password" type="password" name="password" autocomplete="current-password" required></label>
+      </div>
+      <div id="by-key" hidden>
+        <label>API key<input id="key" type="password" name="apikey" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <p class="hint">Make one in Immich under Account Settings, API Keys.</p>
+      </div>
+      <p class="msg" id="msg" role="alert"></p>
+      <button class="go" id="go" type="submit">Sign in</button>
+    </form>
+    <button class="link" id="swap" type="button">Use an API key instead</button>
+  </main>
+  <script src="web/login.js"></script>
+</body>
+</html>

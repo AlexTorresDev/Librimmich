@@ -4,3 +4,4 @@ release/
 build-out/
 *.log
 .DS_Store
+web/data/

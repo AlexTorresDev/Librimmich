@@ -1,0 +1,11 @@
+{
+  "name": "Librimmich",
+  "short_name": "Librimmich",
+  "description": "A beautiful viewer for your Immich library",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121214",
+  "theme_color": "#121214",
+  "icons": [{ "src": "/web/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

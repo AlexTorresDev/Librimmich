@@ -9,7 +9,7 @@ window.bridge.onDownloadProgress((p) => onProgress?.(p));
 const INFO_KEY = 'librimmich.viewerInfo';
 const LIVE_KEY = 'librimmich.live';
 const livePref = () => { try { return localStorage.getItem(LIVE_KEY) !== '0'; } catch { return true; } };
-const infoPref = () => { try { return localStorage.getItem(INFO_KEY) !== '0'; } catch { return true; } };
+const infoPref = () => { try { const v = localStorage.getItem(INFO_KEY); return v == null ? window.innerWidth >= 900 : v !== '0'; } catch { return true; } }; // details start closed on a phone, where they cover the photo
 
 export function openViewer(list, index) {
   if (current) current.close();

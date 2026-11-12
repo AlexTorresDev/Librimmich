@@ -4,7 +4,7 @@ import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 import { wireTile, selectClick } from './select.js';
 
-const ROW_H = 210;
+const ROW_H = window.innerWidth < 600 ? 96 : window.innerWidth < 900 ? 160 : 210; // smaller rows on phones so a few photos fit across
 const PAGE = 250;
 
 function aspect(a) {
@@ -235,7 +235,7 @@ export function monthStream(months, { mode = 'month' } = {}) {
   const groups = new Map(); // key -> { section, body, count, assets, loaded, loading }
   let destroyed = false;
 
-  const gridWidth = () => Math.max(400, (scroller.clientWidth || 1000) - 22 * 2 - 54);
+  const gridWidth = () => Math.max(280, (scroller.clientWidth || 1000) - 22 * 2 - 54);
   // Rough height of an unloaded month so the scrollbar and jumps are about right.
   const estimate = (count) => {
     const perRow = Math.max(1, Math.floor(gridWidth() / (ROW_H * 1.4 + 3)));

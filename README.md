@@ -51,3 +51,10 @@ powershell -ExecutionPolicy Bypass -File firetv\build-and-install.ps1           
 Or sideload `installers\Librimmich-FireTV.apk`. First sign-in: type the server and API key in the app, or without typing on the remote:
 `adb shell am start -n com.enthu.librimmich/.MainActivity --es server http://host:2283 --es key API_KEY`.
 The build copies `renderer/` and patches it (`firetv/prepare-www.ps1`), so desktop changes show up in the TV app on the next build. `firetv/tools/MockImmich.java` is a fake server for trying the app without a library.
+
+## Web app (phones and tablets)
+`web/` serves the same pages to a browser, with a sign-in using each person's own Immich account. Open it on an iPhone, iPad or Android phone and add it to the home screen. See [web/README.md](web/README.md) for setup:
+```
+docker compose -f web/docker-compose.yml up -d --build      # or: IMMICH_URL=http://server:2283 node web/server.js
+```
+It reads `renderer/` directly and swaps the Electron pieces for browser ones when serving (`web/server.js`, `web/public/bridge-web.js`), so desktop changes show up in the web app after a restart.
