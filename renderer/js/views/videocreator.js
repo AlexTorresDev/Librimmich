@@ -787,11 +787,12 @@ export async function videoCreatorView(el) {
     // video track
     const vtrack = h('div', { class: 'vc-vtrack' });
     if (eng.intro > 0) vtrack.append(h('div', { class: 'vc-ttl', style: { left: 0, width: px(eng.intro) } }, 'Title'));
-    for (const s of eng.segs) {
+    eng.segs.forEach((s, si) => {
+      const next = eng.segs[si + 1], shown = (next ? next.start : s.end) - s.start; // each tile runs to where the next clip takes over, so tiles never hide each other
       const clip = s.clip, bg = thumbs.get(clip.id) || (clip.assetId ? thumbUrl(clip.assetId) : '');
-      const tile = h('div', { class: `vc-clip${sk === 'clip' && clip.id === sid ? ' on' : ''}`, draggable: 'true', style: { left: px(s.start), width: px(s.len), backgroundImage: bg ? `url("${bg}")` : '' } },
-        h('span', { class: 'vc-cd' }, fmtDuration(s.len)),
-        clip.kind === 'video' ? h('span', { class: 'vc-ck', html: icon('video', 12) }) : null,
+      const tile = h('div', { class: `vc-clip${sk === 'clip' && clip.id === sid ? ' on' : ''}`, draggable: 'true', style: { left: px(s.start), width: `${Math.max(8, Math.round(shown * pps) - 4)}px`, backgroundImage: bg ? `url("${bg}")` : '' } },
+        h('span', { class: 'vc-cn' }, clip.kind === 'video' ? h('i', { html: icon('video', 10) }) : null, String(si + 1)),
+        h('span', { class: 'vc-cd' }, s.len < 10 ? `${s.len.toFixed(1)}s` : fmtDuration(s.len)),
         clip.caption ? h('span', { class: 'vc-cc' }, 'Aa') : null,
         h('i', { class: 'ce l' }), h('i', { class: 'ce r' }));
       tile.addEventListener('pointerdown', (e) => { if (e.target.classList.contains('ce')) clipEdge(e, clip, e.target.classList.contains('l') ? 'l' : 'r'); });
@@ -807,7 +808,8 @@ export async function videoCreatorView(el) {
         const [m] = project.clips.splice(from, 1); project.clips.splice(to, 0, m); change(true);
       });
       vtrack.append(tile);
-    }
+      if (si > 0) vtrack.append(h('i', { class: `vc-join${s.ov > 0 ? ' tr' : ''}`, title: s.ov > 0 ? 'Transition between these clips' : 'Cut between these clips', style: { left: `${Math.round(s.start * pps) - 2}px` } }));
+    });
     rows.push(vtrack);
 
     // a lane of blocks (text or audio); overlapping blocks stack on extra rows
