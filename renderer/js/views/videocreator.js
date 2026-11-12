@@ -52,7 +52,7 @@ function probeVideo(clip) {
 // rhythm gives the tempo, and a best-path search then places one beat per period on the strongest hits.
 function findBeats(audio) {
   const sr = audio.sampleRate, ch = audio.getChannelData(0), FPS = 100, hop = Math.round(sr / FPS), n = Math.floor(ch.length / hop);
-  if (n < FPS * 4) return { beats: [], bpm: 0 };
+  if (n < FPS * 2) return { beats: [], bpm: 0, bass: [], hits: [] };
   const low = new Float32Array(n), full = new Float32Array(n), a = 1 - Math.exp(-2 * Math.PI * 160 / sr);
   let lp = 0;
   for (let i = 0; i < n; i++) {
@@ -65,8 +65,19 @@ function findBeats(audio) {
   for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + raw[i];
   const on = new Float32Array(n), W = FPS / 2; let sd = 0;
   for (let i = 0; i < n; i++) { const lo = Math.max(0, i - W), hi = Math.min(n, i + W); const v = Math.max(0, raw[i] - (pre[hi] - pre[lo]) / (hi - lo)); on[i] = v; sd += v * v; }
-  sd = Math.sqrt(sd / n); if (!(sd > 1e-6)) return { beats: [], bpm: 0 };
+  sd = Math.sqrt(sd / n); if (!(sd > 1e-6)) return { beats: [], bpm: 0, bass: [], hits: [] };
   for (let i = 0; i < n; i++) on[i] /= sd;
+  // single hits: the moments a curve jumps well above its surroundings, as [time, strength] (strength 1 = a typical jump)
+  const peaksOf = (cv) => {
+    const out = [];
+    for (let i = 2; i < n - 2; i++) { const v = cv[i]; if (v > 0 && v >= cv[i - 1] && v >= cv[i - 2] && v > cv[i + 1] && v >= cv[i + 2]) out.push([i / FPS, v]); }
+    const vals = out.map((x) => x[1]).sort((x, y) => x - y), ref = vals[Math.floor(vals.length * 0.9)] || 1; // 1 = a big hit for this song
+    for (const x of out) x[1] /= ref;
+    return out;
+  };
+  const lowOn = new Float32Array(n); { const q = new Float64Array(n + 1); for (let i = 1; i < n; i++) { lowOn[i] = Math.max(0, low[i] - low[i - 1]); q[i + 1] = q[i] + lowOn[i]; } q[1] = 0;
+    for (let i = 0; i < n; i++) { const lo = Math.max(0, i - W), hi = Math.min(n, i + W); lowOn[i] = Math.max(0, lowOn[i] - 1.5 * (q[hi] - q[lo]) / (hi - lo)); } }
+  const bass = peaksOf(lowOn), hits = peaksOf(on);
   // tempo: the lag at which the onset curve best repeats, between 60 and 200 BPM, leaning towards ~120
   let best = -1, P = 50;
   for (let L = Math.round(FPS * 60 / 200); L <= FPS; L++) {
@@ -87,9 +98,9 @@ function findBeats(audio) {
   let end = n - 1; for (let i = Math.max(0, n - P); i < n; i++) if (cum[i] > cum[end]) end = i;
   const beats = []; for (let i = end; i >= 0; i = back[i]) beats.push(i / FPS);
   beats.reverse();
-  if (beats.length < 8) return { beats: [], bpm: 0 };
+  if (beats.length < 8) return { beats: [], bpm: 0, bass, hits };
   const gaps = beats.slice(1).map((t, i) => t - beats[i]).sort((x, y) => x - y);
-  return { beats, bpm: Math.round(60 / gaps[gaps.length >> 1]) };
+  return { beats, bpm: Math.round(60 / gaps[gaps.length >> 1]), bass, hits };
 }
 
 // ======================= the timeline engine =======================
@@ -909,7 +920,7 @@ export async function videoCreatorView(el) {
       if (au.kind === 'file') {
         const bs = project.beatSync?.id === au.id ? project.beatSync : null, bpm = waves.get(au.url)?.bpm;
         box.append(h('div', { class: 'vc-part beat' },
-          h('span', {}, bs ? `Beat sync is on: a new photo every ${bs.every === 1 ? 'beat' : `${bs.every} beats`}${bpm ? ` (${bpm} BPM)` : ''}` : 'Change photos in time with this song'),
+          h('span', {}, bs ? `Beat sync is on: ${beatLabel(bs)}${bpm && (bs.mode || 'beat') === 'beat' ? ` (${bpm} BPM)` : ''}` : 'Change photos in time with this song'),
           h('div', { class: 'pe-btnrow' },
             h('button', { class: 'btn primary', onclick: () => openBeatSync(au) }, h('i', { html: icon('beat', 15) }), bs ? 'Beat options' : 'Match photos to the beat'),
             bs ? h('button', { class: 'btn', onclick: () => { project.beatSync = null; change(false); } }, 'Turn off') : null)));
@@ -1000,16 +1011,26 @@ export async function videoCreatorView(el) {
   }
 
   // ---------- beat sync: photos change on the beats of a song ----------
+  const HIT_LEVEL = { few: 0.7, some: 0.35, all: 0.12 }; // how strong a hit must be to count, against a big one for this song
+  /** The moments in the song (song time) that photos may change on, for the chosen way of following the music. */
+  function syncPoints(w, bs) {
+    const mode = bs.mode || 'beat';
+    if (mode === 'beat') return w.beats || [];
+    const thr = HIT_LEVEL[bs.level] ?? HIT_LEVEL.some;
+    return (mode === 'bass' ? w.bass : w.hits).filter(([, v]) => v >= thr).map(([t]) => t);
+  }
+  const beatLabel = (bs) => ((bs.mode || 'beat') === 'beat' ? `a new photo every ${bs.every === 1 ? 'beat' : `${bs.every} beats`}` : bs.mode === 'bass' ? 'a new photo on the bass hits' : 'a new photo on the strong hits');
   /** Works out where the song's beats fall in the video and (when beat sync is on) sets clip lengths so cuts land on them. */
   function applyBeatSync(force = false) {
     const bs = project.beatSync; if (!bs) { project.beats = []; return; }
     const b = project.audios.find((x) => x.id === bs.id);
     if (!b) { project.beatSync = null; project.beats = []; return; }
-    const w = waves.get(b.url); if (!w?.beats?.length) return; // still listening to the song
-    const beats = []; for (const t of w.beats) { const v = b.start + (t - (b.off || 0)); if (v >= b.start - 0.001) beats.push(v); }
+    const w = waves.get(b.url); if (!w?.hits) return; // still listening to the song
+    const beats = syncPoints(w, bs).map((t) => b.start + (t - (b.off || 0))).filter((v) => v >= b.start - 0.001);
     project.beats = beats;
     if (!bs.auto && !force) return;
-    const tl = project.transition === 'cut' ? 0 : project.transLen, N = bs.every, MIN = 0.35;
+    const steady = (bs.mode || 'beat') === 'beat';
+    const tl = project.transition === 'cut' ? 0 : project.transLen, N = steady ? bs.every : 1, MIN = steady ? 0.35 : bs.minGap || 0.5;
     let start = project.titleOn && (project.title || project.subtitle) && project.clips.length ? INTRO : 0, prevLen = null, base = -1;
     const firstAt = (t) => { let lo = 0, hi = beats.length; while (lo < hi) { const m = (lo + hi) >> 1; if (beats[m] < t) lo = m + 1; else hi = m; } return lo; }; // index of the first beat at or after t
     for (const c of project.clips) {
@@ -1032,8 +1053,7 @@ export async function videoCreatorView(el) {
     if (!b) { toast('Add a song first. Beat sync follows the beat of your music.'); if (project.clips.length) openMusic(); return; }
     if (playing) stop();
     const cur = project.beatSync?.id === b.id ? project.beatSync : null;
-    const o = { every: 2, cuts: 'cut', trimVideos: false, pulse: false, auto: true, ...(cur || {}), id: b.id };
-    if (!cur) o.cuts = 'cut';
+    const o = { mode: cur ? 'beat' : 'bass', level: 'some', minGap: 0.5, every: 2, cuts: 'cut', trimVideos: false, pulse: false, auto: true, ...(cur || {}), id: b.id };
     const body = h('div', { class: 'vc-beat' }, h('p', { class: 'pe-hint' }, 'Listening to the song to find its beat…'));
     const go = h('button', { class: 'btn primary', disabled: true }, cur ? 'Update' : 'Match to the beat');
     const close = () => modal.remove();
@@ -1045,20 +1065,31 @@ export async function videoCreatorView(el) {
     document.getElementById('overlay-root').append(modal);
     const w = await ensureWave(b.url);
     if (!modal.isConnected) return;
-    if (!w.beats?.length) { body.replaceChildren(h('p', { class: 'pe-hint' }, 'No steady beat was found in this song, so photos can’t be matched to it. Songs with clear drums or bass work best.')); return; }
-    const beatLen = 60 / w.bpm;
+    if (!w.hits?.length) { body.replaceChildren(h('p', { class: 'pe-hint' }, 'This song could not be read, so photos can’t be matched to it.')); return; }
+    const hasBeat = w.beats?.length > 0, len = blockEnd(b, eng.total) - b.start, from = b.off || 0;
+    if (!hasBeat && o.mode === 'beat') o.mode = 'bass';
     const draw = () => {
       const pick = (opts, key) => h('div', { class: 'pe-chips' }, opts.map(([v, l]) => h('button', { class: `chip${o[key] === v ? ' on' : ''}`, onclick: () => { o[key] = v; draw(); } }, l)));
       const chk = (key, label, sub) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o[key], onchange: (e) => { o[key] = e.target.checked; } }), h('span', {}, label, sub ? h('small', { class: 'check-sub' }, sub) : null));
-      body.replaceChildren(
-        h('div', { class: 'vc-bpm' }, h('i', { html: icon('beat', 20) }), h('span', {}, h('b', {}, `${w.bpm} beats a minute`), h('small', {}, `Each photo shows for about ${(beatLen * o.every).toFixed(1)} seconds`))),
-        h('div', { class: 'pe-sub' }, 'New photo every'),
-        pick([[1, '1 beat'], [2, '2 beats'], [4, '4 beats'], [8, '8 beats'], [16, '16 beats']], 'every'),
+      const steady = o.mode === 'beat';
+      // how many changes that gives in the part of the song that plays
+      const pts = syncPoints(w, o).filter((t) => t >= from && t < from + len); let count = 0, last = -1e9;
+      if (steady) count = Math.floor(pts.length / o.every); else for (const t of pts) if (t - last >= o.minGap) { count++; last = t; }
+      const what = steady ? `${w.bpm} beats a minute` : o.mode === 'bass' ? 'Following the bass' : 'Following every strong hit';
+      body.replaceChildren(...[
+        h('div', { class: 'vc-bpm' }, h('i', { html: icon('beat', 20) }), h('span', {}, h('b', {}, what), h('small', {}, count ? `About ${count} photo changes in the ${fmtDuration(len)} that plays` : 'No hits this strong in the part that plays. Try “All of them”.'))),
+        h('div', { class: 'pe-sub' }, 'Change photos on'),
+        pick([['bass', 'Bass hits'], ['hits', 'Every strong hit'], ...(hasBeat ? [['beat', 'Steady beat']] : [])], 'mode'),
+        steady ? h('div', { class: 'pe-sub' }, 'New photo every') : h('div', { class: 'pe-sub' }, 'Which hits'),
+        steady ? pick([[1, '1 beat'], [2, '2 beats'], [4, '4 beats'], [8, '8 beats'], [16, '16 beats']], 'every')
+          : pick([['few', 'Only the big ones'], ['some', 'Most'], ['all', 'All of them']], 'level'),
+        steady ? null : h('div', { class: 'pe-sub' }, 'Shortest time a photo shows'),
+        steady ? null : pick([[0.25, '¼ second'], [0.5, '½ second'], [1, '1 second'], [2, '2 seconds'], [4, '4 seconds']], 'minGap'),
         h('div', { class: 'pe-sub' }, 'How photos change'),
         pick([['cut', 'Sharp cut'], ['fade', 'Quick fade'], ['keep', 'Keep my transition']], 'cuts'),
-        chk('pulse', 'Pulse on every beat', 'The picture gives a small zoom kick in time with the music.'),
-        chk('trimVideos', 'Trim video clips to the beat too', 'Each video clip is shortened so it ends on a beat.'),
-        chk('auto', 'Keep it matched automatically', 'Stays in time when you add, remove or reorder photos, or move the song.'));
+        chk('pulse', steady ? 'Pulse on every beat' : 'Pulse on every hit', 'The picture gives a small zoom kick in time with the music.'),
+        chk('trimVideos', 'Trim video clips to the music too', 'Each video clip is shortened so it ends on a beat or hit.'),
+        chk('auto', 'Keep it matched automatically', 'Stays in time when you add, remove or reorder photos, or move the song.')].filter(Boolean));
     };
     draw(); go.disabled = false;
     go.onclick = () => {
@@ -1066,7 +1097,7 @@ export async function videoCreatorView(el) {
       if (o.cuts === 'cut') project.transition = 'cut'; else if (o.cuts === 'fade') { project.transition = 'fade'; project.transLen = 0.2; }
       project.beatSync = { ...o };
       applyBeatSync(true); change(true);
-      toast(`Photos now change every ${o.every === 1 ? 'beat' : `${o.every} beats`}.`);
+      toast(`Beat sync is on: ${beatLabel(o)}.`);
     };
   }
 
