@@ -11,7 +11,7 @@ const FILTER_NAMES = { none: 'None', vivid: 'Vivid', warm: 'Warm', bw: 'Black & 
 const INTRO = 2.6;
 const DRAFT_KEY = 'librimmich.studio.videoDraft';
 
-export const newProject = () => ({ name: 'My video', aspect: '16:9', transition: 'fade', transLen: 0.7, filter: 'none', kenburns: true, titleOn: false, title: '', subtitle: '', bg: 'blur', bgColor: '#000000', audios: [], texts: [], clips: [] });
+export const newProject = () => ({ name: 'My video', aspect: '9:16', transition: 'fade', transLen: 0.7, filter: 'none', kenburns: true, titleOn: false, title: '', subtitle: '', bg: 'blur', bgColor: '#000000', audios: [], texts: [], clips: [] });
 const clipLen = (c) => (c.kind === 'photo' ? c.dur : Math.max(0.2, c.tOut - c.tIn));
 let uid = 0;
 const newId = () => `c${Date.now().toString(36)}${(uid++).toString(36)}`;
@@ -391,6 +391,7 @@ export async function videoCreatorView(el) {
   project.clips.forEach((c) => { if (!c.id) c.id = newId(); });
   if (!Array.isArray(project.audios)) project.audios = project.music === 'ambient' ? [{ id: newId(), kind: 'ambient', name: 'Generated ambient', start: 0, end: null, off: 0, fi: 1, fo: 2, vol: 0.6 }] : [];
   if (!Array.isArray(project.texts)) project.texts = [];
+  if (!project.clips.length) { project.texts = []; project.audios = []; } // nothing to put them on
 
   // what is selected: a video 'clip', a 'text' overlay or an 'audio' block
   let sk = project.clips.length ? 'clip' : null, sid = project.clips[0]?.id || null;
@@ -405,25 +406,42 @@ export async function videoCreatorView(el) {
   const root = h('div', { class: 'vc' });
   el.append(root);
   const canvas = document.createElement('canvas'); canvas.className = 'vc-canvas';
-  const stageBox = h('div', { class: 'vc-stagebox' }, canvas);
-  const playBtn = h('button', { class: 'icon-btn big', title: 'Play / pause (Space)', onclick: () => togglePlay() });
+  const fileInp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*', style: { display: 'none' }, onchange: (e) => { addFiles([...e.target.files]); e.target.value = ''; } });
+  const emptyBox = h('div', { class: 'vc-emptystage' },
+    h('div', { class: 'vc-emptyico', html: icon('film', 34) }),
+    h('b', {}, 'Start your video'),
+    h('span', {}, 'Add photos and clips, then music and text.'),
+    h('button', { class: 'btn primary', onclick: () => addFromLibrary() }, 'Add photos & videos'),
+    h('button', { class: 'btn glass', onclick: () => fileInp.click() }, 'From this PC'));
+  const frame = h('div', { class: 'vc-frame empty' }, canvas, h('div', { class: 'vc-bigplay', html: icon('play', 30) }), emptyBox);
+  const stageBox = h('div', { class: 'vc-stage' }, frame);
+  const playBtn = h('button', { class: 'icon-btn big vc-play', title: 'Play / pause (Space)', onclick: () => togglePlay() });
   const timeLbl = h('span', { class: 'vc-time' }, '0:00 / 0:00');
   const scrub = h('input', { type: 'range', class: 'vc-scrub', min: 0, max: 1000, value: 0 });
   const timeline = h('div', { class: 'vc-tl2' });
   const inspector = h('div', { class: 'vc-insp' });
-  const nameInp = h('input', { class: 'vc-name', value: project.name, placeholder: 'Project name', oninput: (e) => { project.name = e.target.value; saveDraft(); } });
-  const aspectSel = h('select', { class: 'sel', title: 'Video shape: 9:16 for Reels and Stories', onchange: (e) => { project.aspect = e.target.value; drawShape(); rebuildEngine(); saveDraft(); } }, Object.keys(ASPECTS).map((a) => h('option', { value: a, selected: a === project.aspect }, a === '9:16' ? '9:16 · Reels' : a === '1:1' ? '1:1 · Square' : a === '4:5' ? '4:5 · Portrait' : '16:9 · Wide')));
+  const nameInp = h('input', { class: 'vc-name', value: project.name, placeholder: 'Project name', title: 'Rename your video', oninput: (e) => { project.name = e.target.value; saveDraft(); } });
+  const SHAPES = [['9:16', 'Reel', 9 / 16, 'Tall video for Reels and Stories'], ['16:9', 'Wide', 16 / 9, 'Wide video for TV and YouTube'], ['1:1', 'Square', 1, 'Square video'], ['4:5', 'Portrait', 4 / 5, 'Portrait video for feeds']];
   const shapeBtns = h('div', { class: 'seg vc-shape' });
-  const drawShape = () => shapeBtns.replaceChildren(...[['16:9', '▭ Landscape'], ['9:16', '▯ Portrait']].map(([a, l]) => h('button', { type: 'button', class: project.aspect === a ? 'on' : '', title: a === '9:16' ? 'Tall video for Reels and Stories' : 'Wide video', onclick: () => { project.aspect = a; aspectSel.value = a; drawShape(); rebuildEngine(); saveDraft(); } }, l)));
+  const drawShape = () => shapeBtns.replaceChildren(...SHAPES.map(([a, l, r, tip]) => h('button', { type: 'button', class: project.aspect === a ? 'on' : '', title: `${tip} (${a})`, onclick: () => { if (project.aspect === a) return; project.aspect = a; drawShape(); rebuildEngine(); saveDraft(); } }, h('i', { class: 'shp', style: { aspectRatio: String(r) } }), l)));
   const lenLbl = h('span', { class: 'vc-len' });
-  const exportBtn = h('button', { class: 'btn primary', onclick: () => openExport() }, 'Export video');
+  const exportBtn = h('button', { class: 'btn primary vc-export', onclick: () => openExport() }, 'Export video');
+  async function addFromLibrary() { const r = await pickAssets({ title: 'Add photos and videos', multiple: true }); if (r) addAssets(r); }
+  const railBtn = (ic, label, title, fn, cls) => h('button', { class: `vc-rb ${cls}`, title, onclick: fn }, h('i', { html: icon(ic, 20) }), h('span', {}, label));
+  const rail = h('div', { class: 'vc-rail' },
+    railBtn('photos', 'Library', 'Add photos and videos from your Immich library', () => addFromLibrary(), 'media'),
+    railBtn('upload', 'This PC', 'Add photos and videos from this PC', () => fileInp.click(), 'media'),
+    railBtn('music', 'Music', 'Add a song and choose which part of it plays', () => openMusic(), 'aud'),
+    railBtn('text', 'Text', 'Add text at the playhead', () => addText(), 'txt'),
+    fileInp);
 
   drawShape();
   root.append(
-    h('div', { class: 'vc-top' }, nameInp, shapeBtns, aspectSel, lenLbl,
-      h('button', { class: 'btn', onclick: () => { if (!project.clips.length || confirm('Clear the whole project?')) { stop(); project = newProject(); project.name = nameInp.value; sk = sid = null; curT = 0; rebuildEngine(); saveDraft(); } } }, 'New'),
+    h('div', { class: 'vc-top' }, nameInp, shapeBtns, lenLbl,
+      h('button', { class: 'btn', title: 'Start a new, empty video', onclick: () => { if (!project.clips.length || confirm('Clear the whole project?')) { stop(); const keep = project.aspect; project = newProject(); project.aspect = keep; project.name = nameInp.value; sk = sid = null; curT = 0; rebuildEngine(); saveDraft(); } } }, 'New'),
       exportBtn),
     h('div', { class: 'vc-main' },
+      rail,
       h('div', { class: 'vc-previewcol' }, stageBox,
         h('div', { class: 'vc-transport' }, playBtn, timeLbl, scrub)),
       inspector),
@@ -432,10 +450,18 @@ export async function videoCreatorView(el) {
   // ---------- engine ----------
   let eng = null;
   const previewSize = () => { const [w, h2] = ASPECTS[project.aspect]; const k = 960 / Math.max(w, h2); return [Math.round(w * k), Math.round(h2 * k)]; };
+  // the preview is a rounded "phone" frame, sized to fit the stage whatever the video shape
+  function fitFrame() {
+    const [w, h2] = previewSize(), bw = stageBox.clientWidth - 28, bh = stageBox.clientHeight - 28;
+    if (bw <= 0 || bh <= 0) return;
+    const k = Math.min(bw / w, bh / h2);
+    frame.style.width = `${Math.floor(w * k)}px`; frame.style.height = `${Math.floor(h2 * k)}px`;
+  }
+  const frameRO = new ResizeObserver(fitFrame); frameRO.observe(stageBox);
   async function rebuildEngine() {
-    eng?.dispose(); aspectSel.value = project.aspect; drawShape();
+    eng?.dispose(); drawShape();
     const [w, h2] = previewSize(); canvas.width = w; canvas.height = h2;
-    stageBox.style.aspectRatio = `${w} / ${h2}`;
+    fitFrame();
     eng = new Engine(canvas, project); eng.guides = { text: sk === 'text' ? sid : null };
     await refresh(true);
   }
@@ -453,6 +479,7 @@ export async function videoCreatorView(el) {
     const total = eng?.total || 0;
     timeLbl.textContent = `${fmtDuration(curT)} / ${fmtDuration(total)}`;
     scrub.value = total ? Math.round((curT / total) * 1000) : 0;
+    frame.classList.toggle('playing', playing); frame.classList.toggle('empty', !project.clips.length);
     lenLbl.textContent = project.clips.length ? `${plural(project.clips.length, 'clip')} · ${fmtDuration(total)}` : '';
     // only swap the icon when it changes: rebuilding the button every frame ate the click while playing
     const want = playing ? 'pause' : 'play';
@@ -476,7 +503,7 @@ export async function videoCreatorView(el) {
   function select(kind, id) {
     sk = kind; sid = id;
     if (eng) { eng.guides = { text: kind === 'text' ? id : null }; if (!playing) eng.draw(curT); }
-    drawTracks(); drawInspector();
+    drawTimeline(); drawInspector();
   }
 
   // ---------- project edits ----------
@@ -529,15 +556,15 @@ export async function videoCreatorView(el) {
     const t = setTimeout(() => done(0), 5000);
     a.preload = 'metadata'; a.onloadedmetadata = () => done(Number.isFinite(a.duration) ? a.duration : 0); a.onerror = () => done(0); a.src = url;
   });
-  async function addAudioFiles(files) {
-    if (!project.clips.length) { toast('Add some photos or videos first, then drop music onto the timeline.'); return; }
-    for (const f of files) {
-      const url = URL.createObjectURL(f), dur = await audioLen(url), s0 = startHere(), total = eng.total;
-      const end = !dur || s0 + dur >= total - 0.05 ? null : s0 + dur;
-      const b = { id: newId(), kind: 'file', name: f.name.replace(/\.[^.]+$/, ''), url, srcDur: dur, start: s0, end, off: 0, fi: 1, fo: 2, vol: 0.8 };
-      project.audios.push(b); sk = 'audio'; sid = b.id;
-    }
+  async function addAudio({ name, url }) {
+    if (!project.clips.length) { toast('Add some photos or videos first, then add music.'); return; }
+    const dur = await audioLen(url), total = eng.total;
+    const s0 = project.audios.length ? startHere() : 0; // the first song covers the video from the start
+    const end = !dur || s0 + dur >= total - 0.05 ? null : s0 + dur;
+    const b = { id: newId(), kind: 'file', name, url, srcDur: dur, start: s0, end, off: 0, fi: 1, fo: 2, vol: 0.8 };
+    project.audios.push(b); sk = 'audio'; sid = b.id;
     await change(false);
+    if (dur > blockEnd(b, total) - b.start + 0.5) openSection(b, true); // longer than its slot: let them pick the part
   }
   async function addAmbient() {
     if (!project.clips.length) { toast('Add some photos or videos first.'); return; }
@@ -555,7 +582,7 @@ export async function videoCreatorView(el) {
   function removeSelected() {
     if (sk === 'clip') { const c = selClip(); if (!c) return; const i = project.clips.indexOf(c); project.clips.splice(i, 1); const n = project.clips[i] || project.clips[i - 1]; sid = n?.id || null; sk = n ? 'clip' : null; change(true); }
     else if (sk === 'text') { project.texts = project.texts.filter((x) => x.id !== sid); sk = sid = null; change(false); }
-    else if (sk === 'audio') { const a = selAud(); if (a?.url) URL.revokeObjectURL(a.url); project.audios = project.audios.filter((x) => x.id !== sid); sk = sid = null; change(false); }
+    else if (sk === 'audio') { const a = selAud(); if (a?.url?.startsWith('blob:') && !project.audios.some((x) => x !== a && x.url === a.url)) URL.revokeObjectURL(a.url); project.audios = project.audios.filter((x) => x.id !== sid); sk = sid = null; change(false); }
   }
   function splitAtPlayhead() {
     const total = eng.total;
@@ -579,23 +606,27 @@ export async function videoCreatorView(el) {
   }
 
   // ---------- timeline (ruler, video track, text track, audio tracks with waveforms, one playhead) ----------
-  let dragId = null, zoom = 1, pps = 40;
+  let dragId = null, zoom = 1, pps = 40, lastDown = { id: null, t: 0 };
   const tbar = h('div', { class: 'vc-tbar' });
   const tlScroll = h('div', { class: 'vc-tls' });
   timeline.append(tbar, tlScroll);
   const WPS = 20; // waveform samples per second
   const fitPps = () => Math.max(10, ((timeline.clientWidth || 900) - 28) / Math.max(eng?.total || 1, 1));
-  async function ensureWave(url) {
-    if (waves.has(url)) return; waves.set(url, { peaks: null, dur: 0 });
-    try {
-      const buf = await (await fetch(url)).arrayBuffer();
-      const audio = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(buf);
-      const ch = audio.getChannelData(0), n = Math.max(1, Math.ceil(audio.duration * WPS)), block = Math.max(1, Math.floor(ch.length / n));
-      const peaks = new Float32Array(n); let max = 0.0001;
-      for (let i = 0; i < n; i++) { let m = 0; const end = Math.min(ch.length, (i + 1) * block); for (let j = i * block; j < end; j += 3) { const v = Math.abs(ch[j]); if (v > m) m = v; } peaks[i] = m; if (m > max) max = m; }
-      for (let i = 0; i < n; i++) peaks[i] /= max;
-      waves.set(url, { peaks, dur: audio.duration }); if (!dead) drawTracks();
-    } catch { /* undecodable audio: the block just shows without a waveform */ }
+  const waveJobs = new Map(); // audio url -> promise of { peaks, dur }
+  function ensureWave(url) {
+    if (!waveJobs.has(url)) waveJobs.set(url, (async () => {
+      try {
+        const buf = await (await fetch(url)).arrayBuffer();
+        const audio = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(buf);
+        const ch = audio.getChannelData(0), n = Math.max(1, Math.ceil(audio.duration * WPS)), block = Math.max(1, Math.floor(ch.length / n));
+        const peaks = new Float32Array(n); let max = 0.0001;
+        for (let i = 0; i < n; i++) { let m = 0; const end = Math.min(ch.length, (i + 1) * block); for (let j = i * block; j < end; j += 3) { const v = Math.abs(ch[j]); if (v > m) m = v; } peaks[i] = m; if (m > max) max = m; }
+        for (let i = 0; i < n; i++) peaks[i] /= max;
+        const w = { peaks, dur: audio.duration }; waves.set(url, w); if (!dead) drawTracks();
+        return w;
+      } catch { return { peaks: null, dur: 0 }; } // undecodable audio: the block just shows without a waveform
+    })());
+    return waveJobs.get(url);
   }
   function paintWave(cv, b, len) {
     const w = Math.max(1, Math.round(len * pps)), hh = 40; cv.width = w; cv.height = hh;
@@ -620,22 +651,22 @@ export async function videoCreatorView(el) {
 
   function drawTimeline() { drawToolbar(); drawTracks(); }
 
+  const TIPS = {
+    clip: 'Drag a clip’s edges to trim it · drag the clip to reorder',
+    text: 'Drag to move, drag the edges to set how long it shows · drag the text in the preview to place it',
+    audio: 'Drag to move, drag the edges to trim · double-click to choose which part of the song plays',
+  };
   function drawToolbar() {
-    const fileInp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*', style: { display: 'none' }, onchange: (e) => { addFiles([...e.target.files]); e.target.value = ''; } });
-    const audInp = h('input', { type: 'file', multiple: true, accept: 'audio/*', style: { display: 'none' }, onchange: (e) => { addAudioFiles([...e.target.files]); e.target.value = ''; } });
     const zoomInp = h('input', { type: 'range', min: 1, max: 6, step: 0.25, value: zoom, title: 'Zoom the timeline' });
     zoomInp.addEventListener('input', () => { zoom = Number(zoomInp.value); drawTracks(); });
-    const tb = (cls, label, title, fn) => h('button', { class: `vc-tb ${cls}`, title, onclick: fn }, label);
-    tbar.replaceChildren(
-      tb('media', '＋ Photos & videos', 'Add from your Immich library', async () => { const r = await pickAssets({ title: 'Add photos and videos', multiple: true }); if (r) addAssets(r); }),
-      h('label', { class: 'vc-tb media', title: 'Add files from this PC' }, fileInp, '＋ From this PC'),
-      tb('txt', 'T  Text', 'Add a text overlay at the playhead', addText),
-      h('label', { class: 'vc-tb aud', title: 'Add one or more audio files at the playhead' }, audInp, '♪  Audio'),
-      tb('aud', '✦ Ambient', 'Add generated ambient music', addAmbient),
-      h('span', { class: 'vc-sep' }),
-      tb('', '✂ Split', 'Cut the selected clip, text or audio at the playhead (S)', splitAtPlayhead),
-      tb('', 'Delete', 'Delete the selected item (Delete)', removeSelected),
-      h('span', { class: 'vc-zoom' }, h('span', {}, 'Zoom'), zoomInp));
+    const tb = (ic, label, title, fn, off, cls = '') => h('button', { class: `vc-tb ${cls}`, title, disabled: !!off, onclick: fn }, h('i', { html: icon(ic, 14) }), label);
+    const au = selAud();
+    tbar.replaceChildren(...[
+      tb('scissors', 'Split', 'Cut the selected clip, text or song at the playhead (S)', splitAtPlayhead, !sk),
+      tb('trash', 'Delete', 'Delete the selected item (Delete)', removeSelected, !sk),
+      au?.kind === 'file' ? tb('music', 'Choose part of song', 'Pick which part of this song plays', () => openSection(au), false, 'aud') : null,
+      h('span', { class: 'vc-tip' }, TIPS[sk] || 'Click a clip, text or song to edit it'),
+      h('span', { class: 'vc-zoom' }, h('span', {}, 'Zoom'), zoomInp)].filter(Boolean));
   }
 
   function clipEdge(ev, clip, side) {
@@ -674,14 +705,14 @@ export async function videoCreatorView(el) {
       saveDraft(); drawTracks(); drawInspector(); if (!playing) eng.draw(curT);
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-    drawTracks(); drawInspector();
+    drawTimeline(); drawInspector();
   }
 
   function drawTracks() {
     lanePh = null;
     const total = eng?.total || 0;
     if (!project.clips.length || !total) {
-      tlScroll.replaceChildren(h('p', { class: 'pe-hint vc-empty' }, 'Start by adding photos and videos with the buttons above. Then drag their edges here to set how long each one plays, and add text and music.'));
+      tlScroll.replaceChildren(h('p', { class: 'pe-hint vc-empty' }, 'Your clips, text and music will line up here. Add photos or videos to begin.'));
       return;
     }
     project.audios.forEach((a) => { if (a.url) ensureWave(a.url); });
@@ -740,7 +771,11 @@ export async function videoCreatorView(el) {
       track.addEventListener('pointerdown', (ev) => {
         const segEl = ev.target.closest('.vc-seg');
         if (!segEl) { select(null, null); seekTo((ev.clientX - track.getBoundingClientRect().left) / pps); return; }
-        const b = arr.find((x) => x.id === segEl.dataset.id); if (b) blockDrag(ev, b, ev.target.dataset.m || 'move', kind);
+        const b = arr.find((x) => x.id === segEl.dataset.id); if (!b) return;
+        // the tracks are redrawn on every press, so a double-click is spotted here by hand
+        const now = performance.now(), twice = lastDown.id === b.id && now - lastDown.t < 400; lastDown = { id: b.id, t: now };
+        if (twice && kind === 'audio' && b.kind === 'file') { ev.preventDefault(); select('audio', b.id); openSection(b); return; }
+        blockDrag(ev, b, ev.target.dataset.m || 'move', kind);
       });
       return track;
     };
@@ -805,16 +840,23 @@ export async function videoCreatorView(el) {
         h('div', { class: 'pe-btnrow' }, [['Top', 0.14], ['Middle', 0.5], ['Bottom', 0.86]].map(([l, y]) => h('button', { class: 'btn', onclick: () => { tx.x = 0.5; tx.y = y; saveDraft(); if (!playing) eng.draw(curT); } }, l))),
         h('div', { class: 'pe-btnrow' }, h('button', { class: 'btn', onclick: () => { const copy = { ...tx, id: newId(), start: Math.min(eng.total - 0.5, tx.start + tx.dur) }; project.texts.push(copy); sk = 'text'; sid = copy.id; change(false); } }, 'Duplicate'), h('button', { class: 'btn', onclick: () => removeSelected() }, 'Delete')));
     } else if (au) {
-      box.append(h('div', { class: 'pe-sub' }, au.kind === 'ambient' ? 'Ambient music' : 'Audio'), h('div', { class: 'vc-cname' }, au.name),
+      box.append(h('div', { class: 'pe-sub' }, au.kind === 'ambient' ? 'Ambient music' : 'Song'), h('div', { class: 'vc-cname' }, au.name));
+      if (au.kind === 'file') {
+        const len = blockEnd(au, eng.total) - au.start, song = waves.get(au.url)?.dur || au.srcDur || 0;
+        box.append(h('div', { class: 'vc-part' },
+          h('span', {}, `Plays ${fmtDuration(au.off || 0)} – ${fmtDuration((au.off || 0) + len)}${song ? ` of ${fmtDuration(song)}` : ''}`),
+          h('button', { class: 'btn primary', onclick: () => openSection(au) }, h('i', { html: icon('music', 15) }), 'Choose part of song')));
+      }
+      box.append(
         lslider('Volume', () => Math.round((au.vol ?? 1) * 100), (v) => { au.vol = v / 100; }, 0, 100, 1, (v) => `${v}%`),
         lslider('Fade in', () => au.fi, (v) => { au.fi = v; }, 0, 8, 0.5, (v) => `${v}s`),
         lslider('Fade out', () => au.fo, (v) => { au.fo = v; }, 0, 8, 0.5, (v) => `${v}s`),
-        h('p', { class: 'pe-hint' }, 'Drag the block to move it, drag its edges to trim, or use Split at the playhead to cut it in two.'),
+        h('p', { class: 'pe-hint' }, 'On the timeline, drag the song to move it and drag its edges to make it shorter or longer.'),
         h('div', { class: 'pe-btnrow' },
           h('button', { class: 'btn', onclick: () => { au.start = 0; au.end = null; au.off = 0; change(false); } }, 'Fit to whole video'),
           h('button', { class: 'btn', onclick: splitAtPlayhead }, 'Split'),
           h('button', { class: 'btn', onclick: () => removeSelected() }, 'Delete')));
-    } else box.append(h('div', { class: 'pe-sub' }, 'Selected item'), h('p', { class: 'pe-hint' }, 'Click a clip, a text or an audio block on the timeline to edit it. Use the buttons above the timeline to add photos, videos, text and music. Drag text directly in the preview to place it.'));
+    } else box.append(h('div', { class: 'pe-sub' }, 'Nothing selected'), h('p', { class: 'pe-hint' }, 'Click a clip, a text or a song on the timeline to edit it. Use the round buttons on the left to add photos, videos, music and text.'));
 
     const proj = h('div', { class: 'vc-box' }, h('div', { class: 'pe-sub' }, 'Whole video'));
     const sel2 = (label, opts, get, set) => h('label', { class: 'pe-row' }, h('span', {}, label),
@@ -837,10 +879,12 @@ export async function videoCreatorView(el) {
   }
 
   // drag text straight on the preview
-  let tdrag = null;
+  let tdrag = null, onText = false;
+  canvas.addEventListener('click', () => { if (!onText) togglePlay(); }); // like Reels: tap the video to play or pause
   canvas.addEventListener('pointerdown', (e) => {
     const r = canvas.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * canvas.width, py = ((e.clientY - r.top) / r.height) * canvas.height;
     const hit = [...(eng?.textBoxes || [])].reverse().find((b) => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+    onText = !!hit;
     if (!hit) return;
     if (playing) stop();
     const t = project.texts.find((x) => x.id === hit.id); if (!t) return;
@@ -857,6 +901,143 @@ export async function videoCreatorView(el) {
   });
   const endTdrag = () => { if (tdrag) { tdrag = null; saveDraft(); } };
   canvas.addEventListener('pointerup', endTdrag); canvas.addEventListener('pointercancel', endTdrag);
+
+  // ---------- music: pick a song, then pick the part of it that plays ----------
+  async function openMusic() {
+    if (!project.clips.length) { toast('Add some photos or videos first, then add music.'); return; }
+    if (playing) stop();
+    let tracks = [];
+    const close = () => modal.remove();
+    const list = h('div', { class: 'vc-mlist' });
+    const q = h('input', { class: 'vc-msearch', placeholder: 'Search your songs', oninput: () => paint() });
+    const pcInp = h('input', { type: 'file', accept: 'audio/*', style: { display: 'none' }, onchange: (e) => { const f = e.target.files[0]; if (!f) return; close(); addAudio({ name: f.name.replace(/\.[^.]+$/, ''), url: URL.createObjectURL(f) }); } });
+    const paint = () => {
+      const s = q.value.trim().toLowerCase(), hits = tracks.filter((t) => !s || t.name.toLowerCase().includes(s));
+      q.style.display = tracks.length > 6 ? '' : 'none';
+      list.replaceChildren(...(hits.length
+        ? hits.slice(0, 300).map((t) => h('button', { class: 'vc-mrow', onclick: () => { close(); addAudio(t); } }, h('i', { html: icon('music', 16) }), h('span', {}, t.name), h('em', {}, 'Use')))
+        : [h('p', { class: 'pe-hint vc-mnone' }, tracks.length ? 'No song matches.' : 'Choose your music folder and its songs will be listed here.')]));
+    };
+    const load = async () => { try { tracks = (await window.bridge.listMusic()) || []; } catch { tracks = []; } paint(); };
+    const src = (ic, title, sub, fn) => h('button', { class: 'vc-msrc', onclick: fn }, h('i', { html: icon(ic, 20) }), h('span', {}, h('b', {}, title), h('small', {}, sub)));
+    const modal = h('div', { class: 'modal', onclick: (e) => { if (e.target === modal) close(); } }, h('div', { class: 'modal-card vc-music' },
+      h('h2', {}, 'Add music'), h('p', { class: 'lead' }, 'Pick a song, then choose which part of it plays.'),
+      h('div', { class: 'vc-msrcs' },
+        src('upload', 'Song from this PC', 'MP3, M4A, WAV…', () => pcInp.click()),
+        src('folder', 'Music folder', 'Choose where your songs are', async () => { try { await window.bridge.pickMusicFolder(); } catch { /* cancelled */ } load(); }),
+        src('memories', 'Soft ambient', 'Made for you, no file needed', () => { close(); addAmbient(); })),
+      pcInp, q, list,
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: close }, 'Close'))));
+    document.getElementById('overlay-root').append(modal);
+    paint(); load();
+  }
+
+  // Like Reels: the box in the middle stays put and the song slides underneath it. Whatever is inside the box plays.
+  async function openSection(b, fresh = false) {
+    if (!b || b.kind !== 'file' || !b.url) return;
+    if (playing) stop();
+    const len = Math.max(0.3, blockEnd(b, eng.total) - b.start);
+    let off = b.off || 0, song = b.srcDur || 0, peaks = null, closed = false, previewing = false, raf = 0, geo = { pps: 1, winX: 0, winW: 1 };
+    const maxOff = () => Math.max(0, song - len);
+    const a = new Audio(b.url); a.loop = true; a.volume = Math.max(0, Math.min(1, b.vol ?? 0.8));
+    const wave = h('canvas', { class: 'vc-secwave' }), win = h('div', { class: 'vc-secwin' }, h('b', {}, fmtDuration(len)));
+    const box = h('div', { class: 'vc-secbox', title: 'Drag left or right' }, wave, win);
+    const mini = h('canvas', { class: 'vc-secmini', title: 'The whole song: click to jump' });
+    const range = h('b', {}), songLbl = h('span', {});
+    const note = h('p', { class: 'pe-hint' }, 'Loading the song…');
+    const playB = h('button', { class: 'btn vc-secplay', onclick: () => (previewing ? stopPrev() : startPrev()) });
+    const drawBtn = () => { playB.innerHTML = `${icon(previewing ? 'pause' : 'play', 16)} ${previewing ? 'Pause' : 'Listen'}`; };
+    const peakAt = (t0, t1) => { if (!peaks) return 0.28; let m = 0; const e = Math.min(peaks.length - 1, Math.floor(t1 * WPS)); for (let i = Math.max(0, Math.floor(t0 * WPS)); i <= e; i++) if (peaks[i] > m) m = peaks[i]; return m; };
+    const size = (cv) => { const d = window.devicePixelRatio || 1, w = cv.clientWidth, hh = cv.clientHeight; if (cv.width !== Math.round(w * d) || cv.height !== Math.round(hh * d)) { cv.width = Math.round(w * d); cv.height = Math.round(hh * d); } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, w, hh); return [x, w, hh]; };
+    const paint = () => {
+      if (closed || !wave.clientWidth) return;
+      const cs = getComputedStyle(wave), dim = cs.color, hot = cs.getPropertyValue('--accent').trim() || '#0a84ff';
+      const [x, cw, ch] = size(wave);
+      const winW = Math.min(cw - 40, Math.max(140, cw * 0.5)), pps = winW / len, winX = (cw - winW) / 2;
+      geo = { pps, winX, winW };
+      win.style.left = `${winX}px`; win.style.width = `${winW}px`;
+      for (let px = 0; px < cw; px += 4) {
+        const t = off + (px - winX) / pps; if (t < 0 || t > song) continue;
+        const inside = px >= winX && px < winX + winW, bh = Math.max(3, peakAt(t, t + 4 / pps) * (ch - 34));
+        x.fillStyle = inside ? hot : dim; x.globalAlpha = inside ? 1 : 0.4;
+        x.beginPath(); x.roundRect(px, (ch - bh) / 2, 2.5, bh, 1.25); x.fill();
+      }
+      x.globalAlpha = 1;
+      if (previewing) { const p = winX + (a.currentTime - off) * pps; if (p >= winX && p <= winX + winW) { x.fillStyle = cs.getPropertyValue('--fg').trim() || '#fff'; x.fillRect(p - 1, 12, 2, ch - 24); } }
+      // the whole song, with the chosen part lit up
+      const [m, mw, mh] = size(mini);
+      if (song > 0) {
+        for (let px = 0; px < mw; px += 3) {
+          const t = (px / mw) * song, inside = t >= off && t < off + len, bh = Math.max(2, peakAt(t, t + (3 / mw) * song) * (mh - 8));
+          m.fillStyle = inside ? hot : dim; m.globalAlpha = inside ? 1 : 0.45; m.fillRect(px, (mh - bh) / 2, 2, bh);
+        }
+        m.globalAlpha = 1; m.strokeStyle = hot; m.lineWidth = 2; m.beginPath(); m.roundRect((off / song) * mw + 1, 1, Math.max(4, (Math.min(len, song) / song) * mw - 2), mh - 2, 5); m.stroke();
+      }
+      range.textContent = `${fmtDuration(off)} – ${fmtDuration(off + len)}`;
+      songLbl.textContent = song ? `Song length ${fmtDuration(song)}` : '';
+    };
+    const setOff = (v) => { off = Math.max(0, Math.min(maxOff(), v)); paint(); };
+    const jump = () => { try { a.currentTime = off; } catch { /* not ready yet */ } };
+    function startPrev() {
+      previewing = true; jump(); a.play().catch(() => {}); drawBtn();
+      cancelAnimationFrame(raf);
+      const tick = () => {
+        if (!previewing || closed) return;
+        if (a.currentTime < off - 0.05 || a.currentTime >= Math.min(off + len, song || 1e9) - 0.03) jump(); // loop the chosen part
+        paint(); raf = requestAnimationFrame(tick);
+      };
+      tick();
+    }
+    function stopPrev() { previewing = false; cancelAnimationFrame(raf); a.pause(); drawBtn(); paint(); }
+    const dragOn = (elm, fn) => elm.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); const st = { x: e.clientX, off }; box.classList.add('grab'); fn(e, st);
+      const mv = (ev) => fn(ev, st);
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); box.classList.remove('grab'); if (previewing) jump(); else startPrev(); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    });
+    dragOn(box, (e, st) => setOff(st.off - (e.clientX - st.x) / geo.pps));
+    dragOn(mini, (e) => { const r = mini.getBoundingClientRect(); setOff(((e.clientX - r.left) / r.width) * song - len / 2); });
+    box.addEventListener('wheel', (e) => { e.preventDefault(); setOff(off + (e.deltaX || e.deltaY) / geo.pps); if (previewing) jump(); }, { passive: false });
+    const nudge = (d) => { setOff(off + d); if (previewing) jump(); };
+    const close = (how) => {
+      closed = true; cancelAnimationFrame(raf); a.pause(); a.removeAttribute('src'); try { a.load(); } catch { /* ignore */ }
+      ro.disconnect(); document.removeEventListener('keydown', key); modal.remove();
+      if (how === 'done') { b.off = off; change(false); }
+      else if (how === 'remove') { select('audio', b.id); removeSelected(); }
+    };
+    const key = (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); nudge((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1)); }
+      else if (e.key === ' ') { e.preventDefault(); previewing ? stopPrev() : startPrev(); }
+      else if (e.key === 'Enter') { e.preventDefault(); close('done'); }
+      else if (e.key === 'Escape') close(fresh ? 'done' : 'cancel');
+    };
+    const modal = h('div', { class: 'modal' }, h('div', { class: 'modal-card vc-sec' },
+      h('h2', {}, 'Choose the part of the song'),
+      h('p', { class: 'lead' }, b.name),
+      box, mini,
+      h('div', { class: 'vc-secinfo' }, h('span', {}, 'Plays ', range), songLbl),
+      h('div', { class: 'vc-secrow' }, playB,
+        h('button', { class: 'btn', title: 'One second earlier (Left arrow)', onclick: () => nudge(-1) }, '− 1s'),
+        h('button', { class: 'btn', title: 'One second later (Right arrow)', onclick: () => nudge(1) }, '+ 1s'),
+        h('button', { class: 'btn', onclick: () => nudge(-1e9) }, 'Start of song')),
+      note,
+      h('div', { class: 'modal-actions' },
+        fresh ? h('button', { class: 'btn', onclick: () => close('remove') }, 'Remove song') : h('button', { class: 'btn', onclick: () => close('cancel') }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: () => close('done') }, 'Done'))));
+    document.getElementById('overlay-root').append(modal);
+    document.addEventListener('keydown', key);
+    const ro = new ResizeObserver(paint); ro.observe(box);
+    drawBtn(); paint();
+    const w = await ensureWave(b.url);
+    if (closed) return;
+    peaks = w.peaks; song = w.dur || song; if (w.dur) b.srcDur = w.dur;
+    off = Math.min(off, maxOff());
+    note.textContent = !song ? 'This song could not be read, so its sound wave can’t be shown.'
+      : song <= len + 0.2 ? 'This song is shorter than the space it fills, so it plays from its start and repeats.'
+        : 'Drag the sound wave left or right. The part inside the blue box is what plays in your video.';
+    paint();
+    if (song > len + 0.2) startPrev();
+  }
 
   // ---------- export ----------
   function openExport() {
@@ -895,7 +1076,7 @@ export async function videoCreatorView(el) {
 
   // ---------- keys, boot ----------
   const onKey = (e) => {
-    if (e.target.matches?.('input, textarea, select')) return;
+    if (e.target.matches?.('input, textarea, select') || document.querySelector('#overlay-root .modal')) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && sk) { e.preventDefault(); removeSelected(); }
     else if (e.key === 's' || e.key === 'S') splitAtPlayhead();
@@ -904,5 +1085,5 @@ export async function videoCreatorView(el) {
   playBtn.innerHTML = icon('play', 22);
   await rebuildEngine();
   if (restored) toast('Restored your last project');
-  return { title: 'Video Creator', back: '#/studio', destroy: () => { dead = true; document.removeEventListener('keydown', onKey); eng?.dispose(); project.clips.forEach((c) => c.objectUrl && URL.revokeObjectURL(c.objectUrl)); project.audios.forEach((a) => a.url && URL.revokeObjectURL(a.url)); } };
+  return { title: 'Video Creator', back: '#/studio', destroy: () => { dead = true; frameRO.disconnect(); document.removeEventListener('keydown', onKey); eng?.dispose(); project.clips.forEach((c) => c.objectUrl && URL.revokeObjectURL(c.objectUrl)); project.audios.forEach((a) => a.url && URL.revokeObjectURL(a.url)); } };
 }
