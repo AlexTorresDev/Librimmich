@@ -50,7 +50,7 @@ function probeVideo(clip) {
 // ======================= beat finder =======================
 // Finds the beats of a song: how sharply the sound gets louder (mostly the bass) gives an "onset" curve, its
 // rhythm gives the tempo, and a best-path search then places one beat per period on the strongest hits.
-function findBeats(audio) {
+export function findBeats(audio) {
   const sr = audio.sampleRate, ch = audio.getChannelData(0), FPS = 100, hop = Math.round(sr / FPS), n = Math.floor(ch.length / hop);
   if (n < FPS * 2) return { beats: [], bpm: 0, bass: [], hits: [] };
   const low = new Float32Array(n), full = new Float32Array(n), a = 1 - Math.exp(-2 * Math.PI * 160 / sr);
@@ -101,6 +101,23 @@ function findBeats(audio) {
   if (beats.length < 8) return { beats: [], bpm: 0, bass, hits };
   const gaps = beats.slice(1).map((t, i) => t - beats[i]).sort((x, y) => x - y);
   return { beats, bpm: Math.round(60 / gaps[gaps.length >> 1]), bass, hits };
+}
+
+const HIT_LEVEL = { few: 0.7, some: 0.35, all: 0.12 }; // how strong a hit must be to count, against a big one for this song
+/** The moments in the song (song time) that photos may change on, for the chosen way of following the music. */
+export function syncPoints(w, bs) {
+  const mode = bs.mode || 'beat';
+  if (mode === 'beat') return w.beats || [];
+  const thr = HIT_LEVEL[bs.level] ?? HIT_LEVEL.some;
+  return (mode === 'bass' ? w.bass : w.hits).filter(([, v]) => v >= thr).map(([t]) => t);
+}
+
+// ======================= opening a ready-made project =======================
+// Other pages (One-click reel, Growing up, Year in review) build a project and hand it over here.
+let pending = null;
+export function openInVideoCreator(project, note = '') {
+  pending = { project, note };
+  location.hash = '#/studio/video';
 }
 
 // ======================= the timeline engine =======================
@@ -203,10 +220,17 @@ class Engine {
       const fill = !!seg.clip.fill;
       if (!fill) this.drawBackground(f);
       let k = fill ? Math.max(W / f.w, H / f.h) : Math.min(W / f.w, H / f.h);
-      if (it.bmp && p.kenburns) k *= 1 + 0.06 * Math.min(1, local / Math.max(0.1, seg.len));
+      if (it.bmp && p.kenburns && !seg.clip.focus) k *= 1 + 0.06 * Math.min(1, local / Math.max(0.1, seg.len));
       k *= this.pulse || 1; // beat sync: a small zoom kick on every beat
+      let x0 = (W - f.w * k) / 2, y0 = (H - f.h * k) / 2;
+      const fo = seg.clip.focus;
+      if (fo && it.bmp) { // face lined up: the same size, in the same spot, on every photo
+        const face = Math.max(fo.w * f.w, fo.h * f.h, 1);
+        k = (Math.min(W, H) * 0.34 / face) * (this.pulse || 1);
+        x0 = W / 2 - (fo.x + fo.w / 2) * f.w * k; y0 = H * 0.44 - (fo.y + fo.h / 2) * f.h * k;
+      }
       ctx.filter = FILTER_CSS[p.filter] || 'none';
-      ctx.drawImage(f.src, (W - f.w * k) / 2, (H - f.h * k) / 2, f.w * k, f.h * k);
+      ctx.drawImage(f.src, x0, y0, f.w * k, f.h * k);
       ctx.filter = 'none';
     } else {
       ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H);
@@ -447,7 +471,9 @@ async function exportProject(project, { scale = 1, onProgress, shouldCancel }) {
 export async function videoCreatorView(el) {
   let project = newProject();
   let restored = false;
-  try {
+  const handed = pending; pending = null;
+  if (handed) project = { ...newProject(), ...handed.project };
+  else try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (d && Array.isArray(d.clips)) { project = { ...newProject(), ...d, clips: d.clips }; restored = project.clips.length > 0; }
   } catch { /* ignore a corrupt draft */ }
@@ -455,7 +481,7 @@ export async function videoCreatorView(el) {
   if (!Array.isArray(project.audios)) project.audios = project.music === 'ambient' ? [{ id: newId(), kind: 'ambient', name: 'Generated ambient', start: 0, end: null, off: 0, fi: 1, fo: 2, vol: 0.6 }] : [];
   if (!Array.isArray(project.texts)) project.texts = [];
   if (!project.clips.length) { project.texts = []; project.audios = []; } // nothing to put them on
-  project.beatSync = null; project.beats = []; // songs from files aren't kept in a draft, so neither is their beat sync
+  if (!handed) { project.beatSync = null; project.beats = []; } // songs from files aren't kept in a draft, so neither is their beat sync
 
   // what is selected: a video 'clip', a 'text' overlay or an 'audio' block
   let sk = project.clips.length ? 'clip' : null, sid = project.clips[0]?.id || null;
@@ -1017,14 +1043,6 @@ export async function videoCreatorView(el) {
   }
 
   // ---------- beat sync: photos change on the beats of a song ----------
-  const HIT_LEVEL = { few: 0.7, some: 0.35, all: 0.12 }; // how strong a hit must be to count, against a big one for this song
-  /** The moments in the song (song time) that photos may change on, for the chosen way of following the music. */
-  function syncPoints(w, bs) {
-    const mode = bs.mode || 'beat';
-    if (mode === 'beat') return w.beats || [];
-    const thr = HIT_LEVEL[bs.level] ?? HIT_LEVEL.some;
-    return (mode === 'bass' ? w.bass : w.hits).filter(([, v]) => v >= thr).map(([t]) => t);
-  }
   const beatLabel = (bs) => ((bs.mode || 'beat') === 'beat' ? `a new photo every ${bs.every === 1 ? 'beat' : `${bs.every} beats`}` : bs.mode === 'bass' ? 'a new photo on the bass hits' : 'a new photo on the strong hits');
   /** Works out where the song's beats fall in the video and (when beat sync is on) sets clip lengths so cuts land on them. */
   function applyBeatSync(force = false) {
@@ -1260,5 +1278,7 @@ export async function videoCreatorView(el) {
   playBtn.innerHTML = icon('play', 22);
   await rebuildEngine();
   if (restored) toast('Restored your last project');
+  if (handed?.note) toast(handed.note);
+  if (handed) saveDraft();
   return { title: 'Video Creator', back: '#/studio', destroy: () => { dead = true; frameRO.disconnect(); document.removeEventListener('keydown', onKey); eng?.dispose(); project.clips.forEach((c) => c.objectUrl && URL.revokeObjectURL(c.objectUrl)); project.audios.forEach((a) => a.url && URL.revokeObjectURL(a.url)); } };
 }

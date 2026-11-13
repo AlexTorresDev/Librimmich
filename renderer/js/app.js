@@ -10,6 +10,11 @@ import { cleanupHomeView, cleanupMonthView } from './views/cleanup.js';
 import { studioView } from './views/studio.js';
 import { photoEditorView } from './views/photoeditor.js';
 import { videoCreatorView } from './views/videocreator.js';
+import { reelView } from './views/reel.js';
+import { timelapseView } from './views/timelapse.js';
+import { yearView } from './views/yearreview.js';
+import { junkView } from './views/junk.js';
+import { quizView } from './views/quiz.js';
 
 const NAV = [
   ['photos', 'Library', '#/photos'],
@@ -22,6 +27,9 @@ const NAV = [
   ['people', 'People', '#/people'],
   ['places', 'Places', '#/places'],
   ['search', 'Search', '#/search'],
+  ['_', 'Discover'],
+  ['calendar', 'Year in Review', '#/year'],
+  ['quiz', 'Photo Quiz', '#/quiz'],
   ['_', 'Media'],
   ['heart', 'Favorites', '#/favorites'],
   ['film', 'Videos', '#/videos'],
@@ -37,7 +45,12 @@ const ROUTES = [
   [/^#\/studio$/, (el) => studioView(el)],
   [/^#\/studio\/photo(?:\/([\w-]+))?$/, (el, [id]) => photoEditorView(el, { id })],
   [/^#\/studio\/video$/, (el) => videoCreatorView(el)],
+  [/^#\/studio\/reel$/, (el) => reelView(el)],
+  [/^#\/studio\/timelapse$/, (el) => timelapseView(el)],
+  [/^#\/year(?:\/(\d{4}))?$/, (el, [year]) => yearView(el, { year })],
+  [/^#\/quiz$/, (el) => quizView(el)],
   [/^#\/cleanup$/, (el) => cleanupHomeView(el)],
+  [/^#\/cleanup\/junk$/, (el) => junkView(el)],
   [/^#\/cleanup\/(\d{4}-\d{2})$/, (el, [key]) => cleanupMonthView(el, { key })],
   [/^#\/folders(?:\/(.*))?$/, (el, [key]) => foldersView(el, { key })],
   [/^#\/memories$/, (el) => memoriesView(el)],

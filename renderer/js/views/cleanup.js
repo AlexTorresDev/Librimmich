@@ -37,6 +37,8 @@ export async function cleanupHomeView(el) {
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Clean Up'), h('p', {}, 'Pick a month, swipe through it, and tidy up — left to delete, right to keep'))),
     h('div', { class: 'cu-note' }, h('span', { html: icon('info', 16) }),
       h('span', {}, 'Nothing is deleted while you swipe. At the end you review everything you marked and confirm; deleted photos go to Immich’s trash unless you choose permanent deletion.')),
+    h('a', { class: 'cu-junk', href: '#/cleanup/junk' }, h('i', { html: icon('screenshot', 22) }),
+      h('span', {}, h('b', {}, 'Junk finder'), h('small', {}, 'Screenshots, receipts, blurry and accidental photos in one place')), h('em', { html: icon('back', 16) })),
     h('label', { class: 'check', style: { margin: '4px 2px 14px' } }, vids, h('span', {}, 'Include videos')));
   const st = loadStats();
   if (st.runs) {
