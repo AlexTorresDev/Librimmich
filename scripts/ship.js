@@ -58,8 +58,8 @@ if (changed) {
   run(`git commit -m "${message.replace(/"/g, "'")} (v${version})"`);
   run(`git tag -f v${version}`);
   run('git push');
-  run(`git push -f origin v${version}`); // the tag names the version this commit's installers are
-  console.log(`\nPushed v${version}. On the other PC: git pull, then run installers\\Librimmich-Setup.exe`);
+  run(`git push -f origin v${version}`); // the tag names the version this commit was shipped as
+  console.log(`\nPushed v${version}. Installed copies will offer the update.`);
 } else {
   console.log('\nNothing changed since the last commit — nothing to push.');
 }

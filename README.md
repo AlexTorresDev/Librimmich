@@ -3,10 +3,8 @@
 A Windows desktop viewer for your [Immich](https://immich.app) library, styled after Photos on macOS.
 
 ## Run it on another PC (no Node, no build)
-```
-git clone https://github.com/enthu2005/Librimmich.git
-```
-then run `installers\Librimmich-Setup.exe` (installs, adds a Start menu shortcut) or `installers\Librimmich-portable.exe` (no install). Running a newer installer upgrades in place and keeps your settings.
+Download `Librimmich-Setup.exe` (installs, adds a Start menu shortcut) or `Librimmich-portable.exe` (no install) from the
+`librimmich-release` repo on https://development.enthujan.com. Running a newer installer upgrades in place and keeps your settings.
 
 On first launch enter your server URL and an API key (Immich → Account Settings → API Keys). Use a key with **all permissions**; *Settings → Check API key permissions* shows what a key can reach. The key is stored encrypted on that PC only.
 
@@ -14,9 +12,7 @@ On first launch enter your server URL and an API key (Immich → Account Setting
 ```
 npm run ship -- "what changed" --bump
 ```
-Rebuilds, copies the exes into `installers/` (fixed filenames), commits and pushes (`--bump` raises the patch version, shown in Settings). On the other PC: `git pull`, then run `installers\Librimmich-Setup.exe` again.
-
-Each shipped build adds ~170 MB to the repo history; if that becomes a problem, move `installers/` to Git LFS or GitHub Releases.
+Rebuilds, copies the exes into `installers/` (fixed filenames, not in git), publishes them to the `librimmich-release` repo and commits and pushes the source (`--bump` raises the patch version, shown in Settings). Installed copies then offer the update.
 
 ## Develop
 ```
