@@ -12,9 +12,11 @@ Windows desktop viewer for an Immich photo library (Electron). Also has a Fire T
 
 ## Updating itself (Windows)
 - `updater.js`: 8 s after start and every 6 h it reads `VERSION.txt` from the public `librimmich-release` repo at
-  https://development.enthujan.com (only that host, only HTTPS, redirects included). A newer version is offered
-  (Update now / Later) or, with "Install updates automatically", downloaded quietly and installed on close.
-- `npm run ship` builds, then force-pushes VERSION.txt, both exes and `installers/Librimmich-FireTV.apk` as one commit
+  https://development.enthujan.com (only that host, only HTTPS, redirects included). Kept deliberately gentle so
+  antivirus doesn't read it as a dropper: it asks before downloading, saves to Downloads, refuses a file whose
+  SHA-256 isn't the one in `SHA256SUMS.txt`, asks again, then opens the installer normally (never `/S`) and quits.
+  No silent or install-on-close mode.
+- `npm run ship` builds, then force-pushes VERSION.txt, SHA256SUMS.txt, both exes and `installers/Librimmich-FireTV.apk` as one commit
   to that repo (git address overridable in `releases-remote.local`, not in git). Only installers go there.
 - The Fire TV app (`firetv/`) has no updater: new APKs are installed by hand.
 - Until 0.3.29 the updater read github.com/enthu2005/Librimmich, which never existed, so those installs can't update

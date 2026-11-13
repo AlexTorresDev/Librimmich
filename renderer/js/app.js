@@ -76,7 +76,6 @@ function buildChrome() {
   drawSavedNav();
   window.addEventListener('savedsearches', drawSavedNav);
   window.bridge.onOffline((off) => $('#offline').classList.toggle('on', off));
-  window.bridge.onUpdateReady?.((v) => toast(`Librimmich v${v} is downloaded. It installs when you close the app.`));
   $('#settings-btn').innerHTML = `${icon('gear', 18)}<span>Settings</span>`;
   $('#settings-btn').onclick = () => showSettings();
   $('#back-btn').innerHTML = icon('back', 18);
@@ -155,7 +154,6 @@ async function showSettings({ firstRun = false } = {}) {
   const trans = h('select', {}, TRANSITIONS.map(([v, l]) => h('option', { value: v, selected: (s.prefs.slideTransition || 'fade') === v }, l)));
   const capt = h('input', { type: 'checkbox', checked: s.prefs.slideCaptions !== false });
   const vids = h('input', { type: 'checkbox', checked: s.prefs.slideVideos !== false });
-  const autoUp = h('input', { type: 'checkbox', checked: s.prefs.autoUpdate === true });
   const upMsg = h('small', {}, 'Updates are checked for you every few hours.');
   const upBtn = h('button', { type: 'button', class: 'btn', html: `${icon('download', 16)} Check for updates`, onclick: async () => {
     upBtn.disabled = true; upMsg.textContent = 'Checking…';
@@ -188,7 +186,7 @@ async function showSettings({ firstRun = false } = {}) {
       const apiKey = key.value.trim() || (s.hasKey && url.value.trim() === s.serverUrl ? null : '');
       if (apiKey === '') throw new Error('Please enter an API key.');
       if (apiKey) { await window.bridge.testConnection(url.value.trim(), apiKey); }
-      await window.bridge.saveSettings({ serverUrl: url.value.trim(), ...(apiKey ? { apiKey } : {}), prefs: { slideSeconds: Number(secs.value), slideTransition: trans.value, slideCaptions: capt.checked, slideVideos: vids.checked, music: music.checked, autoUpdate: autoUp.checked, theme: theme.value } });
+      await window.bridge.saveSettings({ serverUrl: url.value.trim(), ...(apiKey ? { apiKey } : {}), prefs: { slideSeconds: Number(secs.value), slideTransition: trans.value, slideCaptions: capt.checked, slideVideos: vids.checked, music: music.checked, theme: theme.value } });
       applyTheme(theme.value);
       overlay.remove();
       route();
@@ -200,7 +198,7 @@ async function showSettings({ firstRun = false } = {}) {
       h('button', { type: 'button', class: 'btn', onclick: () => window.bridge.signOut() }, 'Sign out'))) : null,
     firstRun || s.web ? null : h('div', { class: 'upd-box' },
       h('div', { class: 'upd-row' }, h('div', {}, h('b', {}, ver), upMsg), upBtn),
-      h('label', { class: 'check' }, autoUp, h('span', {}, 'Install updates automatically', h('small', { class: 'check-sub' }, 'New versions download quietly and install when you close the app. The portable version always asks.')))),
+      h('small', { class: 'check-sub' }, 'Librimmich looks for new versions every few hours and asks before downloading. Each download is checked against its published SHA-256 hash, then the installer opens for you to run.')),
     firstRun ? h('p', { class: 'lead' }, 'Enter your server address and an API key (Immich → Account Settings → API Keys). Your key is stored encrypted on this PC.') : null,
     s.web ? null : field('Server URL', url),
     s.web ? null : field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),

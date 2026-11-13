@@ -41,8 +41,11 @@ fs.writeFileSync('installers/VERSION.txt', `${version}\n`);
 const rel = fs.mkdtempSync(path.join(os.tmpdir(), 'librimmich-release-'));
 const released = ['VERSION.txt', 'Librimmich-Setup.exe', 'Librimmich-portable.exe', 'Librimmich-FireTV.apk'].filter((f) => fs.existsSync(path.join('installers', f)));
 for (const f of released) fs.copyFileSync(path.join('installers', f), path.join(rel, f));
-console.log(`Publishing to the update feed: ${released.join(', ')}, README.md`);
-fs.writeFileSync(path.join(rel, 'README.md'), '# Librimmich releases\n\nInstallers for Librimmich for Windows. Installed copies read `VERSION.txt` here to update themselves.\n');
+// SHA256SUMS.txt: installed copies refuse a download whose hash isn't the one listed here
+const sha = (f) => require('crypto').createHash('sha256').update(fs.readFileSync(path.join(rel, f))).digest('hex');
+fs.writeFileSync(path.join(rel, 'SHA256SUMS.txt'), released.filter((f) => /\.(exe|apk)$/.test(f)).map((f) => `${sha(f)}  ${f}\n`).join(''));
+console.log(`Publishing to the update feed: ${released.join(', ')}, SHA256SUMS.txt, README.md`);
+fs.writeFileSync(path.join(rel, 'README.md'), '# Librimmich releases\n\nInstallers for Librimmich for Windows. Installed copies read `VERSION.txt` here to update themselves and check each download against `SHA256SUMS.txt`.\n');
 const inRel = { cwd: rel };
 run('git init -q -b main', inRel);
 run('git add -A', inRel);

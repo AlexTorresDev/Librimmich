@@ -539,7 +539,7 @@ app.whenReady().then(() => {
 
   createWindow();
   ipcMain.handle('app:checkUpdate', () => checkForUpdates(true));
-  startAutoUpdate({ get: () => settings.prefs || {}, set: (p) => { settings = { ...settings, prefs: { ...settings.prefs, ...p } }; saveSettings(settings); } });
+  startAutoUpdate();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
