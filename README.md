@@ -1,26 +1,25 @@
 # Librimmich
 
-A Windows desktop viewer for your [Immich](https://immich.app) library, styled after Photos on macOS.
+A Windows desktop app for your [Immich](https://immich.app) photo library, styled after Photos on macOS.
+Browse by year, month and day, search, relive memories, run slideshows, edit photos, make videos and clean up
+your library by swiping. There is also a Fire TV version and a web app for phones.
 
-## Run it on another PC (no Node, no build)
-Download `Librimmich-Setup.exe` (installs, adds a Start menu shortcut) or `Librimmich-portable.exe` (no install) from the
-`librimmich-release` repo on https://development.enthujan.com. Running a newer installer upgrades in place and keeps your settings.
+## Download
 
-On first launch enter your server URL and an API key (Immich → Account Settings → API Keys). Use a key with **all permissions**; *Settings → Check API key permissions* shows what a key can reach. The key is stored encrypted on that PC only.
+| | |
+|---|---|
+| **Windows installer** (recommended) | [Librimmich-Setup.exe](https://development.enthujan.com/enthu-a2005/librimmich-release/raw/branch/main/Librimmich-Setup.exe) |
+| Windows portable (no install) | [Librimmich-portable.exe](https://development.enthujan.com/enthu-a2005/librimmich-release/raw/branch/main/Librimmich-portable.exe) |
+| Fire TV (sideload) | [Librimmich-FireTV.apk](https://development.enthujan.com/enthu-a2005/librimmich-release/raw/branch/main/Librimmich-FireTV.apk) |
 
-## Shipping a change from the main PC
-```
-npm run ship -- "what changed" --bump
-```
-Rebuilds, copies the exes into `installers/` (fixed filenames, not in git), publishes them to the `librimmich-release` repo and commits and pushes the source (`--bump` raises the patch version, shown in Settings). Installed copies then offer the update.
+1. Download and run `Librimmich-Setup.exe`. It installs for your user and adds a Start menu shortcut.
+2. Windows may say **"Windows protected your PC"** because the app isn't code-signed: click **More info → Run anyway**.
+3. On first launch enter your Immich server address and an API key (Immich → Account Settings → API Keys).
+   Use a key with **all permissions**; *Settings → Check API key permissions* shows what a key can reach.
+   The key is stored encrypted on that PC only.
 
-## Develop
-```
-npm install
-npm start          # run from source (F12 opens DevTools)
-npm run dist       # build into release/
-npm run icon       # regenerate build/icon.ico + icon.png
-```
+Librimmich updates itself: it checks for a new version at start and every 6 hours and offers to install it.
+You need your own Immich server; Librimmich doesn't store or send your photos anywhere else.
 
 ## Features
 - **Library** with Years / Months / Days / All Photos levels and a timeline scrubber; Favorites, Videos, Recently Added
@@ -36,15 +35,24 @@ npm run icon       # regenerate build/icon.ico + icon.png
 - **Fast starts** – recent lists are shown from saved copies instantly and refreshed in the background (about 5 min); press **F5 / Ctrl+R** to force fresh data
 - **Offline cache** – thumbnails and recent lists are saved on disk; an "Offline" badge shows if the server is unreachable
 
+## Develop
+```
+npm install
+npm start          # run from source (F12 opens DevTools)
+npm run dist       # build into release/
+npm run icon       # regenerate build/icon.ico + icon.png
+npm run ship -- "what changed" --bump   # build, publish the installers to librimmich-release, commit and push
+```
+
 ## Code signing
-Builds are unsigned, so Windows SmartScreen shows "Windows protected your PC" (More info → Run anyway). Signing needs a purchased certificate; set `CSC_LINK` and `CSC_KEY_PASSWORD` before building and electron-builder signs automatically.
+Builds are unsigned. Signing needs a purchased certificate; set `CSC_LINK` and `CSC_KEY_PASSWORD` before building and electron-builder signs automatically.
 
 ## Fire TV version (no Clean Up)
 `firetv/` is an Android app that shows the same pages in a full-screen WebView, with **Clean Up left out**, a remote-control focus ring (arrows move, OK opens, Back goes up/closes, Menu = info / settings, Play/Pause works in videos and slideshows) and the same API-key sign-in. Pictures and video go through a small proxy inside the app that adds the key, keeps thumbnails on the TV, and supports seeking in videos. Not on the TV: exporting videos, downloading originals, and choosing a music folder (the generated soundtrack plays).
 ```
 powershell -ExecutionPolicy Bypass -File firetv\build-and-install.ps1            # builds and installs on the Fire TV (add -Ip x.x.x.x, or -NoInstall)
 ```
-Or sideload `installers\Librimmich-FireTV.apk`. First sign-in: type the server and API key in the app, or without typing on the remote:
+Or sideload the [prebuilt APK](https://development.enthujan.com/enthu-a2005/librimmich-release/raw/branch/main/Librimmich-FireTV.apk). First sign-in: type the server and API key in the app, or without typing on the remote:
 `adb shell am start -n com.enthu.librimmich/.MainActivity --es server http://host:2283 --es key API_KEY`.
 The build copies `renderer/` and patches it (`firetv/prepare-www.ps1`), so desktop changes show up in the TV app on the next build. `firetv/tools/MockImmich.java` is a fake server for trying the app without a library.
 
@@ -54,3 +62,7 @@ The build copies `renderer/` and patches it (`firetv/prepare-www.ps1`), so deskt
 docker compose -f web/docker-compose.yml up -d --build      # or: IMMICH_URL=http://server:2283 node web/server.js
 ```
 It reads `renderer/` directly and swaps the Electron pieces for browser ones when serving (`web/server.js`, `web/public/bridge-web.js`), so desktop changes show up in the web app after a restart.
+
+## License
+
+[MIT](LICENSE). Not affiliated with the Immich project.
