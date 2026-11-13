@@ -168,6 +168,8 @@ async function showSettings({ firstRun = false } = {}) {
       downloaded: `Version ${r?.latest} is in your Downloads folder.`,
       installing: `Installing version ${r?.latest}…`,
       busy: 'Already checking or downloading an update…',
+      off: 'This copy was built without an update feed, so it can\'t update itself.',
+      dev: 'Updates are off when running from source.',
       error: `Could not check for updates: ${r?.error || 'no connection'}`,
     }[r?.status] || 'Could not check for updates.';
   } });

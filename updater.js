@@ -1,19 +1,22 @@
-// Self-update from the GitHub repo: `npm run ship` commits installers/VERSION.txt + the installer,
-// and this checks that file, downloads the new installer and runs it.
+// Self-update, like Reel: `npm run ship` force-pushes VERSION.txt + the installers to the public
+// librimmich-release repo (the update feed), and this checks that file, downloads the new installer and runs it.
+// The feed's address is baked in at build time (package.json "updateFeed", from update-feed.local, which is not
+// in git); a build made without it doesn't update itself.
 const { app, dialog, shell, BrowserWindow } = require('electron');
+const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 
-const RAW = 'https://raw.githubusercontent.com/enthu2005/Librimmich/main/installers/';
+const RAW = (() => { try { const f = String(require('./package.json').updateFeed || '').trim(); return f && !f.endsWith('/') ? `${f}/` : f; } catch { return ''; } })();
 const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
 
 function get(url, dest, redirects = 5) {
   return new Promise((resolve, reject) => {
-    https.get(url, { headers: { 'User-Agent': 'Librimmich-updater', 'Cache-Control': 'no-cache' } }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) { res.resume(); return resolve(get(res.headers.location, dest, redirects - 1)); }
+    (url.startsWith('https:') ? https : http).get(url, { headers: { 'User-Agent': 'Librimmich-updater', 'Cache-Control': 'no-cache' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) { res.resume(); return resolve(get(new URL(res.headers.location, url).href, dest, redirects - 1)); }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
       if (!dest) { let s = ''; res.setEncoding('utf8'); res.on('data', (d) => { s += d; }); res.on('end', () => resolve(s)); return; }
       const total = Number(res.headers['content-length']) || 0; let got = 0;
@@ -41,6 +44,7 @@ function runInstaller(file, { silent = false, relaunch = false } = {}) {
 async function checkForUpdates(manual = false) {
   if (busy) return { status: 'busy' };
   if (!app.isPackaged && !manual) return { status: 'dev' };
+  if (!RAW) return { status: 'off' };
   busy = true;
   try {
     const latest = (await get(`${RAW}VERSION.txt?t=${Date.now()}`)).trim();
@@ -87,6 +91,7 @@ async function checkForUpdates(manual = false) {
 function startAutoUpdate(prefs) {
   if (prefs) { getPrefs = prefs.get; setPrefs = prefs.set; }
   app.on('will-quit', () => { if (ready) { try { runInstaller(ready.file, { silent: true }); } catch { /* it will be offered again next time */ } ready = null; } });
+  if (!RAW) return;
   setTimeout(() => checkForUpdates(false), 8000);
   setInterval(() => checkForUpdates(false), 6 * 60 * 60 * 1000);
 }

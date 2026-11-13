@@ -9,3 +9,11 @@ Windows desktop viewer for an Immich photo library (Electron). Also has a Fire T
 - Do not run `npm run ship` or `npm run dist` here: the Windows installers are built on a Windows PC.
 - The remote `origin` is the Gitea server. A git hook pushes after every commit, so commit after each finished change with a clear message.
 - Never commit API keys or anything under `installers/` unless asked.
+
+## Updating itself (Windows)
+- `updater.js`: 8 s after start and every 6 h it reads `VERSION.txt` from the update feed; a newer version is offered
+  (Update now / Later) or, with "Install updates automatically", downloaded quietly and installed on close.
+- The feed is the public `librimmich-release` repo on Gitea, like Reel's `reel-release`. Its raw address is in
+  `update-feed.local` and its git address in `releases-remote.local` (both not in git; never write the address in
+  the code). `npm run ship` bakes the feed into the build (`extraMetadata.updateFeed`) and force-pushes VERSION.txt +
+  both exes as one commit to the release repo. A build without the feed (`npm start`, `npm run dist`) never updates.

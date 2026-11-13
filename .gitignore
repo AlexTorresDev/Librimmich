@@ -5,3 +5,5 @@ build-out/
 *.log
 .DS_Store
 web/data/
+update-feed.local
+releases-remote.local
