@@ -1,10 +1,11 @@
 // npm run ship -- "what changed" [--bump]
 // Builds the Windows installer + portable exe, copies them into installers/ under fixed names,
 // commits everything and pushes, so another PC only needs `git pull` and can run the installer.
-// Then, like Reel's publish.sh, it force-pushes VERSION.txt + both exes as one commit to the public
-// librimmich-release repo (the update feed), where installed copies find them within a few hours.
-// Needs update-feed.local (the feed's raw address, baked into the build) and releases-remote.local
-// (the release repo's git address), both kept out of git.
+// Then, like Reel's publish.sh, it force-pushes VERSION.txt, both exes and the Fire TV APK (when there is one in
+// installers/) as one commit to the public librimmich-release repo, where installed copies find them within a few
+// hours. It pushes to https://development.enthujan.com/enthu-a2005/librimmich-release.git (git asks for the Gitea
+// login or token), or to the git address in releases-remote.local if that file exists (not in git).
+// Only installers and VERSION.txt ever go to that repo: never source, settings or keys.
 const { execSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -13,9 +14,9 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 process.chdir(root);
 const run = (cmd, opts = {}) => execSync(cmd, { stdio: 'inherit', ...opts });
-const local = (f) => { if (!fs.existsSync(f)) throw new Error(`${f} is missing (see the top of scripts/ship.js)`); return fs.readFileSync(f, 'utf8').split(/\r?\n/)[0].trim(); };
-const feed = local('update-feed.local');
-const releases = local('releases-remote.local');
+const releases = fs.existsSync('releases-remote.local')
+  ? fs.readFileSync('releases-remote.local', 'utf8').split(/\r?\n/)[0].trim()
+  : 'https://development.enthujan.com/enthu-a2005/librimmich-release.git';
 const args = process.argv.slice(2);
 const bump = !args.includes('--no-bump'); // a new version number is what tells installed apps to update
 const message = args.filter((a) => a !== '--bump' && a !== '--no-bump').join(' ').trim() || 'Update';
@@ -23,7 +24,7 @@ const message = args.filter((a) => a !== '--bump' && a !== '--no-bump').join(' '
 if (bump) run('npm version patch --no-git-tag-version');
 const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 
-run(`npx electron-builder --win --publish never -c.extraMetadata.updateFeed=${feed}`);
+run('npx electron-builder --win --publish never');
 
 fs.mkdirSync('installers', { recursive: true });
 const copies = [
@@ -38,7 +39,9 @@ fs.writeFileSync('installers/VERSION.txt', `${version}\n`);
 
 // publish to the update feed: one commit, replaced each time, so the release repo never grows
 const rel = fs.mkdtempSync(path.join(os.tmpdir(), 'librimmich-release-'));
-for (const f of ['VERSION.txt', 'Librimmich-Setup.exe', 'Librimmich-portable.exe']) fs.copyFileSync(path.join('installers', f), path.join(rel, f));
+const released = ['VERSION.txt', 'Librimmich-Setup.exe', 'Librimmich-portable.exe', 'Librimmich-FireTV.apk'].filter((f) => fs.existsSync(path.join('installers', f)));
+for (const f of released) fs.copyFileSync(path.join('installers', f), path.join(rel, f));
+console.log(`Publishing to the update feed: ${released.join(', ')}, README.md`);
 fs.writeFileSync(path.join(rel, 'README.md'), '# Librimmich releases\n\nInstallers for Librimmich for Windows. Installed copies read `VERSION.txt` here to update themselves.\n');
 const inRel = { cwd: rel };
 run('git init -q -b main', inRel);

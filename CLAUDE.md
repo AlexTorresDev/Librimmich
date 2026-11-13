@@ -11,9 +11,11 @@ Windows desktop viewer for an Immich photo library (Electron). Also has a Fire T
 - Never commit API keys or anything under `installers/` unless asked.
 
 ## Updating itself (Windows)
-- `updater.js`: 8 s after start and every 6 h it reads `VERSION.txt` from the update feed; a newer version is offered
+- `updater.js`: 8 s after start and every 6 h it reads `VERSION.txt` from the public `librimmich-release` repo at
+  https://development.enthujan.com (only that host, only HTTPS, redirects included). A newer version is offered
   (Update now / Later) or, with "Install updates automatically", downloaded quietly and installed on close.
-- The feed is the public `librimmich-release` repo on Gitea, like Reel's `reel-release`. Its raw address is in
-  `update-feed.local` and its git address in `releases-remote.local` (both not in git; never write the address in
-  the code). `npm run ship` bakes the feed into the build (`extraMetadata.updateFeed`) and force-pushes VERSION.txt +
-  both exes as one commit to the release repo. A build without the feed (`npm start`, `npm run dist`) never updates.
+- `npm run ship` builds, then force-pushes VERSION.txt, both exes and `installers/Librimmich-FireTV.apk` as one commit
+  to that repo (git address overridable in `releases-remote.local`, not in git). Only installers go there.
+- The Fire TV app (`firetv/`) has no updater: new APKs are installed by hand.
+- Until 0.3.29 the updater read github.com/enthu2005/Librimmich, which never existed, so those installs can't update
+  themselves: the first version with the Gitea feed has to be installed by hand.
