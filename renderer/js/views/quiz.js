@@ -95,7 +95,8 @@ export async function quizView(el) {
       const scoreEl = h('span', {}, `Score ${score}`);
       stage.replaceChildren(h('div', { class: 'qz-play' },
         h('div', { class: 'qz-head' }, h('span', {}, `Question ${i + 1} of ${qs.length}`), h('div', { class: 'qz-dots' }, qs.map((_, n) => h('i', { class: n < i ? 'done' : n === i ? 'cur' : '' }))), scoreEl),
-        h('div', { class: 'qz-photo', onclick: () => answered && openViewer([q.a], 0) }, h('img', { src: thumbUrl(q.a.id, 'preview'), alt: '' })),
+        h('div', { class: 'qz-photo', onclick: () => answered && openViewer([q.a], 0) }, // the whole photo, never cropped, on a soft blur of itself
+          h('img', { class: 'qz-bg', src: thumbUrl(q.a.id), alt: '' }), h('img', { class: 'qz-img', src: thumbUrl(q.a.id, 'preview'), alt: '' })),
         h('h2', { class: 'qz-q' }, q.kind === 'year' ? 'What year was this taken?' : q.countryOnly ? 'Which country was this taken in?' : 'Where was this taken?'),
         h('div', { class: 'qz-opts' }, btns),
         h('div', { class: 'qz-foot' }, reveal, next)));

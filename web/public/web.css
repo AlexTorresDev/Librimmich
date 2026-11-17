@@ -202,7 +202,7 @@ html.touch input, html.touch select, html.touch textarea { font-size: 16px; } /*
   .jk-bar { top: 0; } .jk-bar .btn { height: 36px; font-size: 14px; } .jk-strict input { width: 100px; } .jk-gap { display: none; }
   .jk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 0 -16px; } .jk-tile { border-radius: 0; } .jk-open { opacity: 1; }
   .cu-junk { border-color: transparent; border-radius: 12px; }
-  .qz-photo { height: 40dvh; border-radius: 16px; } .qz-q { font-size: 19px; } .qz-opt { min-height: 50px; font-size: 16px; padding: 8px 12px; border-radius: 12px; }
+  .qz-photo { height: 46dvh; border-radius: 16px; } .qz-q { font-size: 19px; } .qz-opt { min-height: 50px; font-size: 16px; padding: 8px 12px; border-radius: 12px; }
   .qz-modes { gap: 10px; } .qz-mode { padding: 16px; border-radius: 16px; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; } .qz-mode i { width: 44px; height: 44px; margin: 0; } .qz-mode em { margin: 0 0 0 auto; }
 
   /* Photo editor: picture on top, tools underneath */
