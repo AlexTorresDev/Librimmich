@@ -1,4 +1,5 @@
-import { h, icon, assetDate, fmtRange, plural } from '../util.js';
+import { h, icon, assetDate, fmtRange, plural, fmtBytes } from '../util.js';
+import { getSort, sortControl, sortGroups, sizesFor } from '../sizes.js';
 import { api, personUrl, timelineMonths, searchAssets, fetchMany, thumbUrl, shuffle } from '../api.js';
 import { assetGrid, assetStream, monthStream } from '../grid.js';
 import { heroBanner, coverCard, pageHeader, skeletons } from '../components.js';
@@ -96,33 +97,48 @@ function libraryView(el) {
     if (!body.isConnected || mode === 'all' || mode === 'days') return;
     if (!months?.length) { body.replaceChildren(h('p', { class: 'empty' }, 'Your server didn’t return a timeline, so Years and Months aren’t available. Use Days or All Photos.')); return; }
 
+    // sizes: shown when known, measured first when sorting by space
+    const my = mode, myYear = year;
+    const scoped = months.filter((m) => mode === 'years' || !year || m.key.startsWith(year));
+    const sizes = await sizesFor(scoped, body.firstChild, () => body.isConnected && mode === my && year === myYear);
+    if (!body.isConnected || mode !== my || year !== myYear) return;
+    const sort = getSort(), size = (bytes) => (bytes ? ` · ${fmtBytes(bytes)}` : '');
+    const bar = h('div', { class: 'sort-row' },
+      year ? h('button', { class: 'btn crumb', html: `${icon('back', 15)} All years`, onclick: () => setMode('years') }) : null,
+      h('span', { class: 'sort-gap' }), h('span', { class: 'sort-lbl' }, 'Sort'), sortControl(() => draw()));
+
     if (mode === 'years') {
       const byYear = new Map();
-      for (const m of months) { const y = m.key.slice(0, 4); byYear.set(y, (byYear.get(y) || 0) + m.count); }
+      for (const m of months) {
+        const y = m.key.slice(0, 4), g = byYear.get(y) || { key: y, count: 0, bytes: 0, all: true };
+        g.count += m.count; if (sizes.has(m.key)) g.bytes += sizes.get(m.key); else g.all = false;
+        byYear.set(y, g);
+      }
       const grid = h('div', { class: 'year-grid' });
-      for (const [y, n] of byYear) {
+      for (const g of sortGroups([...byYear.values()].map((g) => ({ ...g, bytes: g.all ? g.bytes : 0 })), sort)) {
+        const y = g.key;
         const card = h('a', { class: 'year-card', onclick: () => { year = y; setMode('months', { keepYear: true }); } },
           h('div', { class: 'cover-slot' }), h('div', { class: 'cover-shade' }),
-          h('div', { class: 'cover-text' }, h('b', {}, y), h('span', {}, plural(n, 'item'))));
+          h('div', { class: 'cover-text' }, h('b', {}, y), h('span', {}, plural(g.count, 'item') + size(g.bytes))));
         observers.push(lazyCover(card, new Date(Date.UTC(+y, 0, 1)), new Date(Date.UTC(+y + 1, 0, 1)), true));
         grid.append(card);
       }
-      body.replaceChildren(grid);
+      body.replaceChildren(bar, grid);
       kickFirst(grid);
     } else {
-      const list = months.filter((m) => !year || m.key.startsWith(year));
+      const list = sortGroups(scoped.map((m) => ({ ...m, bytes: sizes.get(m.key) })), sort);
       const grid = h('div', { class: 'month-grid' });
       let lastY = null;
       for (const m of list) {
         const y = +m.key.slice(0, 4), mo = +m.key.slice(5);
-        if (!year && y !== lastY) { grid.append(h('h2', { class: 'month-year' }, String(y))); lastY = y; }
+        if (!year && sort === 'date' && y !== lastY) { grid.append(h('h2', { class: 'month-year' }, String(y))); lastY = y; }
         const card = h('a', { class: 'month-card', onclick: () => { pendingJump = m.key; setMode('days'); } },
           h('div', { class: 'cover-slot' }), h('div', { class: 'cover-shade' }),
-          h('div', { class: 'cover-text' }, h('b', {}, MONTH_NAMES[mo]), h('span', {}, plural(m.count, 'item'))));
+          h('div', { class: 'cover-text' }, h('b', {}, sort === 'date' && !year ? MONTH_NAMES[mo] : `${MONTH_NAMES[mo]} ${y}`), h('span', {}, plural(m.count, 'item') + size(m.bytes))));
         observers.push(lazyCover(card, new Date(Date.UTC(y, mo, 1)), new Date(Date.UTC(y, mo + 1, 1))));
         grid.append(card);
       }
-      body.replaceChildren(year ? h('button', { class: 'btn crumb', html: `${icon('back', 15)} All years`, onclick: () => setMode('years') }) : '', grid);
+      body.replaceChildren(bar, grid);
       kickFirst(grid);
     }
   }

@@ -913,3 +913,7 @@ button.acct-row:hover:not(:disabled) { background: var(--hover); } .acct-row:dis
 .vc-draftpics i { width: 76px; height: 76px; border-radius: 18px; display: grid; place-items: center; background: var(--active); color: var(--accent); }
 .vc-draft .modal-actions { justify-content: center; } .vc-draft .lead b { color: var(--fg); }
 .vc-draftnote { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+/* sort months and years by date, item count or space */
+.sort-row { display: flex; align-items: center; gap: 8px; margin: 0 2px 14px; flex-wrap: wrap; } .sort-row .crumb { margin: 0; }
+.sort-gap { flex: 1; } .sort-lbl { color: var(--muted); font-size: 13px; }
+.sort-seg button { padding: 5px 12px; font-size: 13px; }

@@ -1,3 +1,4 @@
+import { getSort, sortControl, sortGroups, sizesFor } from '../sizes.js';
 import { h, icon, toast, plural, assetDate, monthKey, fmtDay, dayLabel, placeOf, releaseVideos, fmtBytes, fmtDuration, parseDuration } from '../util.js';
 import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo, assetDetail } from '../api.js';
 
@@ -54,18 +55,28 @@ export async function cleanupHomeView(el) {
   let months;
   try { months = await timelineMonths(); } catch (e) { body.replaceChildren(h('p', { class: 'empty' }, `Couldn’t load your months: ${e.message}`)); return { title: 'Clean Up' }; }
   if (!months.length) { body.replaceChildren(h('p', { class: 'empty' }, 'No photos found.')); return { title: 'Clean Up' }; }
-  const grid = h('div', { class: 'month-grid cu-months' });
-  let lastY = null;
-  for (const m of months) {
-    const y = m.key.slice(0, 4), mo = +m.key.slice(5);
-    if (y !== lastY) { grid.append(h('h2', { class: 'month-year' }, y)); lastY = y; }
-    const reviewed = Object.keys(loadProgress(m.key)).length;
-    grid.append(h('a', { class: 'cu-month', href: `#/cleanup/${m.key}` },
-      h('b', {}, MONTH_NAMES[mo]),
-      h('span', {}, plural(m.count, 'item')),
-      reviewed ? h('em', {}, `${reviewed} reviewed`) : null));
-  }
-  body.replaceChildren(grid);
+  // months can be sorted by date, item count or space taken, the biggest first: a good place to start tidying
+  let token = 0;
+  const drawMonths = async () => {
+    const my = ++token;
+    body.replaceChildren(h('div', { class: 'stream-status' }, 'Loading months…'));
+    const sizes = await sizesFor(months, body.firstChild, () => body.isConnected && my === token);
+    if (my !== token || !body.isConnected) return;
+    const sort = getSort();
+    const grid = h('div', { class: 'month-grid cu-months' });
+    let lastY = null;
+    for (const m of sortGroups(months.map((x) => ({ ...x, bytes: sizes.get(x.key) })), sort)) {
+      const y = m.key.slice(0, 4), mo = +m.key.slice(5);
+      if (sort === 'date' && y !== lastY) { grid.append(h('h2', { class: 'month-year' }, y)); lastY = y; }
+      const reviewed = Object.keys(loadProgress(m.key)).length;
+      grid.append(h('a', { class: 'cu-month', href: `#/cleanup/${m.key}` },
+        h('b', {}, sort === 'date' ? MONTH_NAMES[mo] : `${MONTH_NAMES[mo]} ${y}`),
+        h('span', {}, plural(m.count, 'item') + (m.bytes ? ` · ${fmtBytes(m.bytes)}` : '')),
+        reviewed ? h('em', {}, `${reviewed} reviewed`) : null));
+    }
+    body.replaceChildren(h('div', { class: 'sort-row' }, h('span', { class: 'sort-gap' }), h('span', { class: 'sort-lbl' }, 'Sort'), sortControl(drawMonths)), grid);
+  };
+  await drawMonths();
   return { title: 'Clean Up' };
 }
 
