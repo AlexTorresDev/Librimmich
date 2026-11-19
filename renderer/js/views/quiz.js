@@ -15,6 +15,14 @@ const bestKey = (m) => `librimmich.quiz.best.${m}`;
 const getBest = (m) => { try { return Number(localStorage.getItem(bestKey(m))) || 0; } catch { return 0; } };
 const setBest = (m, v) => { try { localStorage.setItem(bestKey(m), String(v)); } catch { /* storage unavailable */ } };
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+/** The photo alone, as big as the screen allows, with nothing that gives the answer away. Click or Esc closes it. */
+function bigPhoto(a) {
+  const el = h('div', { class: 'qz-big' }, h('img', { src: thumbUrl(a.id, 'preview'), alt: '' }));
+  const close = () => { el.remove(); document.removeEventListener('keydown', key, true); };
+  const key = (e) => { if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); close(); } };
+  el.onclick = close; document.addEventListener('keydown', key, true);
+  document.getElementById('overlay-root').append(el);
+}
 const range = (y, m) => { const a = new Date(Date.UTC(y, m, 1)), b = new Date(Date.UTC(y, m + 1, 1) - 1); return { takenAfter: a.toISOString(), takenBefore: b.toISOString() }; };
 
 export async function quizView(el) {
@@ -95,7 +103,8 @@ export async function quizView(el) {
       const scoreEl = h('span', {}, `Score ${score}`);
       stage.replaceChildren(h('div', { class: 'qz-play' },
         h('div', { class: 'qz-head' }, h('span', {}, `Question ${i + 1} of ${qs.length}`), h('div', { class: 'qz-dots' }, qs.map((_, n) => h('i', { class: n < i ? 'done' : n === i ? 'cur' : '' }))), scoreEl),
-        h('div', { class: 'qz-photo', onclick: () => answered && openViewer([q.a], 0) }, // the whole photo, never cropped, on a soft blur of itself
+        h('div', { class: 'qz-photo', title: 'See it full screen', onclick: () => (answered ? openViewer([q.a], 0) : bigPhoto(q.a)) }, // the whole photo, never cropped, on a soft blur of itself
+          h('span', { class: 'qz-zoom', html: icon('expand', 16) }),
           h('img', { class: 'qz-bg', src: thumbUrl(q.a.id), alt: '' }), h('img', { class: 'qz-img', src: thumbUrl(q.a.id, 'preview'), alt: '' })),
         h('h2', { class: 'qz-q' }, q.kind === 'year' ? 'What year was this taken?' : q.countryOnly ? 'Which country was this taken in?' : 'Where was this taken?'),
         h('div', { class: 'qz-opts' }, btns),

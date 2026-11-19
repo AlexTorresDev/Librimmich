@@ -78,6 +78,9 @@ function buildChrome() {
   window.bridge.onOffline((off) => $('#offline').classList.toggle('on', off));
   $('#settings-btn').innerHTML = `${icon('gear', 18)}<span>Settings</span>`;
   $('#settings-btn').onclick = () => showSettings();
+  const acct = h('button', { id: 'acct-btn', class: 'nav-item acct-btn', title: 'Switch account', onclick: (e) => { e.stopPropagation(); accountMenu(acct); } });
+  $('#settings-btn').before(acct);
+  drawAccountChip();
   $('#back-btn').innerHTML = icon('back', 18);
   $('#fs-btn').innerHTML = icon('expand', 17);
   $('#fs-btn').onclick = () => window.bridge.setFullscreen();
@@ -139,16 +142,59 @@ async function route() {
   location.hash = '#/photos';
 }
 
+// ---------- accounts ----------
+const initials = (a) => (a?.name || a?.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; } };
+async function accountsNow() {
+  const s = await window.bridge.getSettings();
+  if (s.web) return { web: true, list: [{ id: 'me', name: s.user?.name || 'You', email: s.user?.email || '', serverUrl: location.origin, current: true }] };
+  return { web: false, list: s.accounts || [] };
+}
+async function drawAccountChip() {
+  const btn = $('#acct-btn'); if (!btn) return;
+  try {
+    const { list } = await accountsNow();
+    const cur = list.find((a) => a.current);
+    btn.style.display = cur ? '' : 'none';
+    if (cur) btn.innerHTML = `<span class="acct-av">${initials(cur)}</span><span class="acct-nm">${(cur.name || cur.email || 'Account').replace(/</g, '&lt;')}</span>`;
+  } catch { btn.style.display = 'none'; }
+}
+async function switchTo(id) {
+  try { await window.bridge.switchAccount(id); location.hash = '#/photos'; location.reload(); } // a fresh start, so nothing from the other library lingers
+  catch (e) { toast(e.message || String(e)); }
+}
+async function accountMenu(anchor) {
+  document.querySelector('.acct-menu')?.remove();
+  const { web, list } = await accountsNow();
+  const close = () => { menu.remove(); document.removeEventListener('click', away, true); };
+  const away = (e) => { if (!menu.contains(e.target)) close(); };
+  const row = (a) => h('button', { class: `acct-row${a.current ? ' on' : ''}`, disabled: a.current, onclick: () => { close(); switchTo(a.id); } },
+    h('span', { class: 'acct-av' }, initials(a)),
+    h('span', { class: 'acct-tx' }, h('b', {}, a.name || a.email || 'Account'), h('small', {}, [a.email, hostOf(a.serverUrl)].filter(Boolean).join(' · '))),
+    a.current ? h('span', { class: 'acct-tick', html: icon('check', 16) }) : null);
+  const menu = h('div', { class: 'acct-menu' },
+    h('div', { class: 'acct-h' }, web ? 'Signed in' : 'Accounts on this PC'),
+    ...list.map(row),
+    web ? h('button', { class: 'acct-add', onclick: () => { close(); window.bridge.signOut(); } }, h('span', { html: icon('people', 16) }), 'Sign in as someone else')
+      : h('button', { class: 'acct-add', onclick: () => { close(); showSettings({ addAccount: true }); } }, h('span', { html: icon('plus', 16) }), 'Add an account…'));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, r.left)}px`; menu.style.bottom = `${Math.max(8, window.innerHeight - r.top + 6)}px`;
+  setTimeout(() => document.addEventListener('click', away, true));
+}
+
 // ---------- connection + settings ----------
 
 function field(label, input, hint) {
   return h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
 }
 
-async function showSettings({ firstRun = false } = {}) {
+async function showSettings({ firstRun = false, addAccount = false } = {}) {
   const s = await window.bridge.getSettings();
+  const accounts = s.accounts || [];
+  let adding = firstRun || addAccount || (!s.web && !accounts.length);
   const url = h('input', { type: 'url', placeholder: 'https://immich.example.com', value: s.serverUrl });
-  const key = h('input', { type: 'password', placeholder: s.hasKey ? '•••••••• (saved — leave blank to keep)' : 'Paste an API key' });
+  const key = h('input', { type: 'password', placeholder: s.hasKey && !addAccount ? '•••••••• (saved — leave blank to keep)' : 'Paste an API key' });
   const secs = h('select', {}, [4, 6, 8, 12].map((n) => h('option', { value: n, selected: (s.prefs.slideSeconds || 6) === n }, `${n} seconds per photo`)));
   const music = h('input', { type: 'checkbox', checked: s.prefs.music !== false });
   const trans = h('select', {}, TRANSITIONS.map(([v, l]) => h('option', { value: v, selected: (s.prefs.slideTransition || 'fade') === v }, l)));
@@ -178,17 +224,25 @@ async function showSettings({ firstRun = false } = {}) {
   const theme = h('select', {}, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Windows']].map(([v, l]) => h('option', { value: v, selected: (s.prefs.theme || 'dark') === v }, l)));
   const folderLabel = h('small', {}, s.musicFolder ? `Using ${s.musicFolder}` : 'No folder chosen — a gentle generated ambient soundtrack plays instead.');
   const msg = h('div', { class: 'form-msg' });
+  const addBox = h('div', { class: 'acct-addbox' },
+    !firstRun && (addAccount || accounts.length) ? h('div', { class: 'acct-h' }, 'Add an account') : null,
+    !firstRun && (addAccount || accounts.length) ? h('small', { class: 'check-sub' }, 'Each person makes their own API key in Immich (Account Settings › API Keys). Your saved accounts stay; switch any time from the bottom of the sidebar.') : null,
+    field('Server URL', url),
+    field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'));
+  addBox.hidden = !adding && accounts.length > 0;
 
   const card = h('form', { class: 'modal-card', onsubmit: async (e) => {
     e.preventDefault();
     msg.textContent = 'Connecting…';
     try {
-      const apiKey = key.value.trim() || (s.hasKey && url.value.trim() === s.serverUrl ? null : '');
-      if (apiKey === '') throw new Error('Please enter an API key.');
+      const apiKey = key.value.trim() || (s.hasKey && url.value.trim() === s.serverUrl && !addAccount ? null : '');
+      if (apiKey === '' && adding) throw new Error('Please enter an API key.');
       if (apiKey) { await window.bridge.testConnection(url.value.trim(), apiKey); }
       await window.bridge.saveSettings({ serverUrl: url.value.trim(), ...(apiKey ? { apiKey } : {}), prefs: { slideSeconds: Number(secs.value), slideTransition: trans.value, slideCaptions: capt.checked, slideVideos: vids.checked, music: music.checked, theme: theme.value } });
       applyTheme(theme.value);
       overlay.remove();
+      if (apiKey && !firstRun) { location.hash = '#/photos'; location.reload(); return; } // another account: start fresh
+      drawAccountChip();
       route();
     } catch (err) { msg.textContent = err.message || String(err); }
   } },
@@ -200,8 +254,17 @@ async function showSettings({ firstRun = false } = {}) {
       h('div', { class: 'upd-row' }, h('div', {}, h('b', {}, ver), upMsg), upBtn),
       h('small', { class: 'check-sub' }, 'Librimmich looks for new versions every few hours and asks before downloading. Each download is checked against its published SHA-256 hash, then the installer opens for you to run.')),
     firstRun ? h('p', { class: 'lead' }, 'Enter your server address and an API key (Immich → Account Settings → API Keys). Your key is stored encrypted on this PC.') : null,
-    s.web ? null : field('Server URL', url),
-    s.web ? null : field('API key', key, 'Needs read access to assets, albums, people, memories and maps.'),
+    !s.web && !firstRun && accounts.length ? h('div', { class: 'acct-box' },
+      h('div', { class: 'acct-h' }, 'Accounts'),
+      ...accounts.map((a) => h('div', { class: `acct-row${a.current ? ' on' : ''}` },
+        h('span', { class: 'acct-av' }, initials(a)),
+        h('span', { class: 'acct-tx' }, h('b', {}, a.name || a.email || 'Account'), h('small', {}, [a.email, hostOf(a.serverUrl)].filter(Boolean).join(' · '))),
+        a.current ? h('span', { class: 'acct-in' }, 'In use')
+          : h('span', { class: 'acct-btns' },
+            h('button', { type: 'button', class: 'btn', onclick: () => switchTo(a.id) }, 'Switch'),
+            h('button', { type: 'button', class: 'icon-btn', title: 'Remove this account from this PC', html: icon('close', 16), onclick: async (e) => { if (!confirm(`Remove ${a.name || a.email || 'this account'} from this PC? You can add it again with its API key.`)) return; try { await window.bridge.removeAccount(a.id); e.target.closest('.acct-row').remove(); drawAccountChip(); } catch (err) { toast(err.message); } } })))),
+      adding ? null : h('button', { type: 'button', class: 'btn acct-addbtn', html: `${icon('plus', 16)} Add an account`, onclick: (e) => { adding = true; e.currentTarget.remove(); addBox.hidden = false; url.value = s.serverUrl; key.value = ''; key.placeholder = 'Paste the other person’s API key'; key.focus(); } })) : null,
+    s.web ? null : addBox,
     s.web ? null : h('hr'),
     field('Slideshow speed', secs),
     field('Slideshow transition', trans),
@@ -230,7 +293,7 @@ async function showSettings({ firstRun = false } = {}) {
   if (s.web) card.querySelectorAll('.desk-only').forEach((e) => e.remove()); // the web app has no folders or saved data on this device
   const overlay = h('div', { class: 'modal' }, card);
   $('#overlay-root').append(overlay);
-  if (!s.web) url.focus();
+  if (!s.web && adding) (addAccount ? key : url).focus();
 }
 
 function applyTheme(t) {

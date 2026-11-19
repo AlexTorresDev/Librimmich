@@ -24,16 +24,21 @@ function loadSettings() {
     if (raw.apiKeyEnc && safeStorage.isEncryptionAvailable()) {
       apiKey = safeStorage.decryptString(Buffer.from(raw.apiKeyEnc, 'base64'));
     } else if (raw.apiKey) apiKey = raw.apiKey;
-    return { serverUrl: raw.serverUrl || '', apiKey, musicFolder: raw.musicFolder || '', prefs: raw.prefs || {} };
+    // saved accounts: every Immich login this PC has used, so you can switch between them
+    const accounts = (raw.accounts || []).map((a) => ({ id: a.id, name: a.name || '', email: a.email || '', serverUrl: a.serverUrl || '',
+      apiKey: a.keyEnc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(a.keyEnc, 'base64')) : a.key || '' })).filter((a) => a.apiKey);
+    return { serverUrl: raw.serverUrl || '', apiKey, musicFolder: raw.musicFolder || '', prefs: raw.prefs || {}, accounts };
   } catch {
-    return { serverUrl: '', apiKey: '', musicFolder: '', prefs: {} };
+    return { serverUrl: '', apiKey: '', musicFolder: '', prefs: {}, accounts: [] };
   }
 }
 
 function saveSettings(s) {
+  const enc = safeStorage.isEncryptionAvailable();
   const out = { serverUrl: s.serverUrl, musicFolder: s.musicFolder, prefs: s.prefs || {} };
-  if (safeStorage.isEncryptionAvailable()) out.apiKeyEnc = safeStorage.encryptString(s.apiKey).toString('base64');
+  if (enc) out.apiKeyEnc = safeStorage.encryptString(s.apiKey).toString('base64');
   else out.apiKey = s.apiKey;
+  out.accounts = (s.accounts || []).map(({ apiKey, ...a }) => ({ ...a, ...(enc ? { keyEnc: safeStorage.encryptString(apiKey).toString('base64') } : { key: apiKey }) }));
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(out, null, 2));
 }
@@ -45,8 +50,27 @@ const base = () => settings.serverUrl.replace(/\/+$/, '');
 // ---------- disk cache (thumbnails + API responses) ----------
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex');
-// Cache is partitioned per server so switching servers never shows the wrong library.
-const scope = () => hash(base()).slice(0, 8);
+// Cache is partitioned per server and per account, so switching never shows the wrong library.
+// (The first account on a server keeps the old server-only name, so its saved thumbnails stay valid.)
+const scope = () => { const a = currentAccount(); return hash(base() + (a && !a.first ? `|${a.id}` : '')).slice(0, 8); };
+const currentAccount = () => (settings?.accounts || []).find((a) => a.serverUrl === settings.serverUrl && a.apiKey === settings.apiKey) || null;
+const norm = (u) => String(u || '').trim().replace(/\/+$/, '');
+/** Who an API key belongs to, from Immich itself. */
+async function whoIs(serverUrl, apiKey) {
+  const res = await net.fetch(norm(serverUrl) + '/api/users/me', { headers: { 'x-api-key': apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(res.status === 401 ? 'The API key was rejected.' : `Server answered ${res.status}.`);
+  return res.json();
+}
+/** Adds (or refreshes) the account behind the current server and key. */
+async function rememberCurrent() {
+  if (!settings.serverUrl || !settings.apiKey) return;
+  let me = null; try { me = await whoIs(settings.serverUrl, settings.apiKey); } catch { /* offline: keep what we have */ }
+  const list = settings.accounts || (settings.accounts = []);
+  let a = currentAccount() || (me && list.find((x) => norm(x.serverUrl) === norm(settings.serverUrl) && x.userId === me.id));
+  if (!a) { a = { id: hash(`${settings.serverUrl}|${me?.id || settings.apiKey}`).slice(0, 12), first: !list.some((x) => norm(x.serverUrl) === norm(settings.serverUrl)) }; list.push(a); }
+  Object.assign(a, { serverUrl: settings.serverUrl, apiKey: settings.apiKey, ...(me ? { userId: me.id, name: me.name || '', email: me.email || '' } : {}) });
+  saveSettings(settings);
+}
 
 // API responses: <key> (data) + <key>.meta (timestamp). Written data-first, so a reader that finds .meta can trust the data.
 function cacheRead(sub, key) {
@@ -285,6 +309,7 @@ else app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized())
 app.whenReady().then(() => {
   if (!gotLock) return;
   settings = loadSettings();
+  rememberCurrent().catch(() => {}); // the login from before accounts existed becomes the first saved account
   // OpenStreetMap's tile policy requires an identifying User-Agent.
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://tile.openstreetmap.org/*', 'https://*.tile.openstreetmap.org/*'] }, (d, cb) => {
     d.requestHeaders['User-Agent'] = `Librimmich/${app.getVersion()} (Immich desktop viewer)`;
@@ -403,10 +428,28 @@ app.whenReady().then(() => {
     return new Response(r.body, { status: r.status, headers: hd });
   });
 
-  ipcMain.handle('settings:get', () => ({ serverUrl: settings.serverUrl, hasKey: !!settings.apiKey, musicFolder: settings.musicFolder, prefs: settings.prefs }));
-  ipcMain.handle('settings:save', (_e, s) => {
-    settings = { ...settings, ...s, apiKey: s.apiKey || settings.apiKey, prefs: { ...settings.prefs, ...(s.prefs || {}) } };
+  const accountList = () => (settings.accounts || []).map((a) => ({ id: a.id, name: a.name, email: a.email, serverUrl: a.serverUrl, current: a === currentAccount() }));
+  ipcMain.handle('settings:get', () => ({ serverUrl: settings.serverUrl, hasKey: !!settings.apiKey, musicFolder: settings.musicFolder, prefs: settings.prefs, accounts: accountList() }));
+  ipcMain.handle('settings:save', async (_e, s) => {
+    const before = `${settings.serverUrl}|${settings.apiKey}`;
+    settings = { ...settings, ...s, accounts: settings.accounts || [], apiKey: s.apiKey || settings.apiKey, prefs: { ...settings.prefs, ...(s.prefs || {}) } };
     saveSettings(settings);
+    if (`${settings.serverUrl}|${settings.apiKey}` !== before) { bustAt = Date.now(); await rememberCurrent(); } // a new login: remember it as an account
+    return true;
+  });
+  ipcMain.handle('accounts:list', () => accountList());
+  ipcMain.handle('accounts:switch', (_e, id) => {
+    const a = (settings.accounts || []).find((x) => x.id === id);
+    if (!a) throw new Error('That account is no longer saved.');
+    settings.serverUrl = a.serverUrl; settings.apiKey = a.apiKey;
+    saveSettings(settings); bustAt = Date.now(); failures = 0; setOffline(false);
+    return true;
+  });
+  ipcMain.handle('accounts:remove', (_e, id) => {
+    const a = (settings.accounts || []).find((x) => x.id === id);
+    if (!a) return true;
+    if (a === currentAccount()) throw new Error('Switch to another account before removing this one.');
+    settings.accounts = settings.accounts.filter((x) => x !== a); saveSettings(settings);
     return true;
   });
   ipcMain.handle('theme:set', (e, t) => {

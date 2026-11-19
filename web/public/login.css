@@ -17,3 +17,8 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(10,132,255
 .go { height: 50px; border: 0; border-radius: 14px; background: #0a84ff; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .go:disabled { opacity: .6; }
 .link { margin-top: 14px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; padding: 8px; }
+.recent { display: flex; flex-direction: column; gap: 6px; margin: -8px 0 16px; } .recent:empty { display: none; }
+.who { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.who.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(10,132,255,.2); }
+.who > span:first-child { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #0a84ff, #b86bff); color: #fff; font-size: 13px; font-weight: 800; flex: none; }
+.who > span:last-child { display: flex; flex-direction: column; min-width: 0; } .who b { font-size: 15px; } .who small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
