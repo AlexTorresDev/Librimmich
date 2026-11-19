@@ -35,10 +35,10 @@ export async function quizView(el) {
 
   function home() {
     if (onKey) { document.removeEventListener('keydown', onKey); onKey = null; }
-    stage.replaceChildren(h('div', { class: 'qz-modes' }, MODES.map((m) => h('button', { class: `qz-mode qz-${m.id}`, onclick: () => play(m.id) },
+    stage.replaceChildren(...[h('div', { class: 'qz-modes' }, MODES.map((m) => h('button', { class: `qz-mode qz-${m.id}`, onclick: () => play(m.id) },
       h('i', { html: icon(m.icon, 30) }), h('b', {}, m.title), h('span', {}, m.blurb),
       h('em', {}, getBest(m.id) ? `Best: ${getBest(m.id)} / ${ROUNDS}` : 'Not played yet')))),
-    years.length < 2 ? h('p', { class: 'fx-muted' }, 'Your photos all come from one year, so the year game will be easy!') : null);
+    years.length < 2 ? h('p', { class: 'fx-muted' }, 'Your photos all come from one year, so the year game will be easy!') : null].filter(Boolean));
   }
 
   // A question: a random photo from a random month (a random year first, so every year gets a turn).

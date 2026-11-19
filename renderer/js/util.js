@@ -1,5 +1,14 @@
 export const $ = (s, r = document) => r.querySelector(s);
 
+// The pages build lists like [a, b, condition ? c : null]. The browser's own append/replaceChildren would print
+// a null as the word "null" on the page, so empty slots are skipped everywhere instead.
+for (const P of [Element.prototype, DocumentFragment.prototype]) {
+  for (const m of ['append', 'prepend', 'replaceChildren', 'before', 'after']) {
+    const orig = P[m];
+    if (orig && !orig._skipsEmpty) { const f = function (...a) { return orig.apply(this, a.filter((x) => x != null && x !== false)); }; f._skipsEmpty = true; P[m] = f; }
+  }
+}
+
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
