@@ -302,7 +302,9 @@ export function openViewer(list, index) {
   let sw = null, swiped = false;
   const moving = () => stage.firstElementChild;
   stage.addEventListener('pointerdown', (ev) => {
-    if (z.s > 1.001 || (ev.pointerType === 'mouse' && ev.button !== 0) || ev.target.closest('video, button, a')) return;
+    if (z.s > 1.001 || (ev.pointerType === 'mouse' && ev.button !== 0) || ev.target.closest('button, a')) return;
+    const vid = ev.target.closest('video');
+    if (vid && ev.clientY > vid.getBoundingClientRect().bottom - 72) return; // the play bar and seek slider: leave those to the video
     if (sw) { sw = null; return; } // a second finger: not a swipe
     sw = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now(), dx: 0, dy: 0, axis: null };
   });
