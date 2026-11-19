@@ -467,16 +467,39 @@ async function exportProject(project, { scale = 1, onProgress, shouldCancel }) {
   } finally { eng.dispose(); ac.close().catch(() => {}); }
 }
 
+// ======================= continue a saved video? =======================
+function askDraft(d) {
+  return new Promise((resolve) => {
+    const lib = d.clips.filter((c) => c.assetId);
+    const mins = d.savedAt ? Math.round((Date.now() - d.savedAt) / 60000) : null;
+    const when = mins == null ? '' : mins < 2 ? 'just now' : mins < 60 ? `${mins} minutes ago` : mins < 48 * 60 ? `${Math.round(mins / 60)} hours ago` : `${Math.round(mins / 1440)} days ago`;
+    const len = d.clips.reduce((t, c) => t + (c.kind === 'photo' ? c.dur || 0 : Math.max(0, (c.tOut || 0) - (c.tIn || 0))), 0);
+    const done = (v) => { modal.remove(); resolve(v); };
+    const modal = h('div', { class: 'modal' }, h('div', { class: 'modal-card vc-draft' },
+      h('div', { class: 'vc-draftpics' }, lib.slice(0, 4).map((c) => h('img', { src: thumbUrl(c.assetId), alt: '' })), lib.length ? null : h('i', { html: icon('film', 34) })),
+      h('h2', {}, 'Continue your last video?'),
+      h('p', { class: 'lead' }, h('b', {}, d.name || 'My video'), ` · ${d.clips.length} ${d.clips.length === 1 ? 'clip' : 'clips'} · ${fmtDuration(len)}${when ? ` · edited ${when}` : ''}`),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', onclick: () => done(false) }, 'Start a new video'),
+        h('button', { class: 'btn primary', onclick: () => done(true) }, 'Continue editing')),
+      h('p', { class: 'vc-draftnote' }, 'Starting a new video keeps this one until you add something to the new one.')));
+    document.getElementById('overlay-root').append(modal);
+    modal.querySelector('.btn.primary').focus();
+  });
+}
+
 // ======================= the view =======================
 export async function videoCreatorView(el) {
   let project = newProject();
   let restored = false;
   const handed = pending; pending = null;
   if (handed) project = { ...newProject(), ...handed.project };
-  else try {
-    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    if (d && Array.isArray(d.clips)) { project = { ...newProject(), ...d, clips: d.clips }; restored = project.clips.length > 0; }
-  } catch { /* ignore a corrupt draft */ }
+  else {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { /* ignore a corrupt draft */ }
+    // a saved video: ask whether to carry on with it or start a new one (the saved one stays until something new is made)
+    if (d && Array.isArray(d.clips) && d.clips.length && await askDraft(d)) { project = { ...newProject(), ...d, clips: d.clips }; restored = true; }
+  }
   project.clips.forEach((c) => { if (!c.id) c.id = newId(); });
   if (!Array.isArray(project.audios)) project.audios = project.music === 'ambient' ? [{ id: newId(), kind: 'ambient', name: 'Generated ambient', start: 0, end: null, off: 0, fi: 1, fo: 2, vol: 0.6 }] : [];
   if (!Array.isArray(project.texts)) project.texts = [];
@@ -487,6 +510,8 @@ export async function videoCreatorView(el) {
   let sk = project.clips.length ? 'clip' : null, sid = project.clips[0]?.id || null;
   let curT = 0, playing = false, dead = false, lanePh = null;
   const thumbs = new Map(); // clip id -> poster data URL (local video files)
+  const blobs = new Set(); const blobOf = (f) => { const u = URL.createObjectURL(f); blobs.add(u); return u; };
+  for (const x of [...project.clips, ...project.audios]) for (const u of [x.objectUrl, x.url]) if (u?.startsWith('blob:')) blobs.add(u); // handed over by another page
   const waves = new Map();  // audio url -> { peaks, dur }
   const selClip = () => (sk === 'clip' ? project.clips.find((c) => c.id === sid) : null);
   const selTxt = () => (sk === 'text' ? project.texts.find((c) => c.id === sid) : null);
@@ -605,13 +630,45 @@ export async function videoCreatorView(el) {
   let saveT = 0;
   function saveDraft() {
     clearTimeout(saveT);
-    saveT = setTimeout(() => {
+    saveT = setTimeout(writeDraft, 400);
+  }
+  function writeDraft() {
+    saveT = 0; record();
+    {
       try { // clips and audio files from this PC can't be restored later, so only library clips and generated ambience are kept
-        const slim = { ...project, clips: project.clips.filter((c) => !c.file).map(({ objectUrl, file, ...c }) => c), audios: project.audios.filter((a) => a.kind === 'ambient').map(({ url, ...a }) => a) };
+        const slim = { ...project, savedAt: Date.now(), clips: project.clips.filter((c) => !c.file).map(({ objectUrl, file, ...c }) => c), audios: project.audios.filter((a) => a.kind === 'ambient').map(({ url, ...a }) => a) };
         localStorage.setItem(DRAFT_KEY, JSON.stringify(slim));
       } catch { /* storage unavailable */ }
-    }, 400);
+    }
   }
+  // undo / redo: a copy of the whole project after each edit (typing and dragging settle into one step)
+  const hist = { past: [], future: [], last: null };
+  const sig = () => JSON.stringify(project, (k, v) => (v instanceof Blob ? `file:${v.name}:${v.size}` : k === 'beats' ? undefined : v));
+  function record() {
+    const now = sig();
+    if (hist.last?.sig === now) return;
+    if (hist.last) { hist.past.push(hist.last); if (hist.past.length > 150) hist.past.shift(); hist.future = []; }
+    hist.last = { sig: now, p: structuredClone(project) };
+    if (!dead) drawToolbar();
+  }
+  function flushSave() { if (saveT) { clearTimeout(saveT); saveT = 0; writeDraft(); } }
+  async function travel(back) {
+    flushSave();
+    const from = back ? hist.past : hist.future, to = back ? hist.future : hist.past;
+    if (!from.length) { toast(back ? 'Nothing to undo' : 'Nothing to redo'); return; }
+    if (playing) stop();
+    to.push(hist.last); hist.last = from.pop();
+    const p = structuredClone(hist.last.p), newShape = p.aspect !== project.aspect;
+    for (const k of Object.keys(project)) delete project[k];
+    Object.assign(project, p); // the same object, so the preview engine keeps its loaded pictures
+    const found = sk === 'clip' ? project.clips : sk === 'text' ? project.texts : sk === 'audio' ? project.audios : [];
+    if (!found.some((x) => x.id === sid)) { sk = sid = null; }
+    nameInp.value = project.name || '';
+    applyBeatSync(); writeDraft();
+    if (newShape) await rebuildEngine(); else await refresh(true);
+    toast(back ? 'Undone' : 'Redone');
+  }
+  const undo = () => travel(true), redo = () => travel(false);
   const change = async (full) => { applyBeatSync(); saveDraft(); if (full) await refresh(); else { eng.layout(); updateTime(); drawTimeline(); drawInspector(); await eng.seek(curT); } };
 
   async function addAssets(assets) {
@@ -635,7 +692,7 @@ export async function videoCreatorView(el) {
     for (const f of files) {
       const video = f.type.startsWith('video/');
       if (!video && !f.type.startsWith('image/')) continue;
-      const clip = { id: newId(), kind: video ? 'video' : 'photo', file: f, objectUrl: URL.createObjectURL(f), name: f.name, dur: 4, tIn: 0, tOut: 0, srcDur: 0, caption: '', volume: 1 };
+      const clip = { id: newId(), kind: video ? 'video' : 'photo', file: f, objectUrl: blobOf(f), name: f.name, dur: 4, tIn: 0, tOut: 0, srcDur: 0, caption: '', volume: 1 };
       if (video) { const r = await probeVideo(clip); clip.srcDur = r.dur || 5; clip.tOut = clip.srcDur; if (r.poster) thumbs.set(clip.id, r.poster); }
       else thumbs.set(clip.id, clip.objectUrl);
       project.clips.push(clip); sk = 'clip'; sid = clip.id;
@@ -677,7 +734,7 @@ export async function videoCreatorView(el) {
   function removeSelected() {
     if (sk === 'clip') { const c = selClip(); if (!c) return; const i = project.clips.indexOf(c); project.clips.splice(i, 1); const n = project.clips[i] || project.clips[i - 1]; sid = n?.id || null; sk = n ? 'clip' : null; change(true); }
     else if (sk === 'text') { project.texts = project.texts.filter((x) => x.id !== sid); sk = sid = null; change(false); }
-    else if (sk === 'audio') { const a = selAud(); if (a?.url?.startsWith('blob:') && !project.audios.some((x) => x !== a && x.url === a.url)) URL.revokeObjectURL(a.url); project.audios = project.audios.filter((x) => x.id !== sid); sk = sid = null; change(false); }
+    else if (sk === 'audio') { project.audios = project.audios.filter((x) => x.id !== sid); sk = sid = null; change(false); }
   }
   function splitAtPlayhead() {
     const total = eng.total;
@@ -758,6 +815,8 @@ export async function videoCreatorView(el) {
     const tb = (ic, label, title, fn, off, cls = '') => h('button', { class: `vc-tb ${cls}`, title, disabled: !!off, onclick: fn }, h('i', { html: icon(ic, 14) }), label);
     const au = selAud();
     tbar.replaceChildren(...[
+      tb('undo', '', 'Undo (Ctrl+Z)', undo, !hist.past.length, 'vc-icon'),
+      tb('redo', '', 'Redo (Ctrl+Y)', redo, !hist.future.length, 'vc-icon'),
       tb('scissors', 'Split', 'Cut the selected clip, text or song at the playhead (S)', splitAtPlayhead, !sk),
       tb('trash', 'Delete', 'Delete the selected item (Delete)', removeSelected, !sk),
       tb('edit', sk ? 'Edit' : 'Settings', 'Settings for the selected item and the whole video', () => root.classList.toggle('insp-open'), false, 'vc-phone'),
@@ -1020,7 +1079,7 @@ export async function videoCreatorView(el) {
     const close = () => modal.remove();
     const list = h('div', { class: 'vc-mlist' });
     const q = h('input', { class: 'vc-msearch', placeholder: 'Search your songs', oninput: () => paint() });
-    const pcInp = h('input', { type: 'file', accept: 'audio/*', style: { display: 'none' }, onchange: (e) => { const f = e.target.files[0]; if (!f) return; close(); addAudio({ name: f.name.replace(/\.[^.]+$/, ''), url: URL.createObjectURL(f) }); } });
+    const pcInp = h('input', { type: 'file', accept: 'audio/*', style: { display: 'none' }, onchange: (e) => { const f = e.target.files[0]; if (!f) return; close(); addAudio({ name: f.name.replace(/\.[^.]+$/, ''), url: blobOf(f) }); } });
     const paint = () => {
       const s = q.value.trim().toLowerCase(), hits = tracks.filter((t) => !s || t.name.toLowerCase().includes(s));
       q.style.display = tracks.length > 6 ? '' : 'none';
@@ -1269,7 +1328,11 @@ export async function videoCreatorView(el) {
 
   // ---------- keys, boot ----------
   const onKey = (e) => {
-    if (e.target.matches?.('input, textarea, select') || document.querySelector('#overlay-root .modal')) return;
+    if (e.target.matches?.('input, textarea, select') || document.querySelector('#overlay-root .modal')) return; // text boxes keep their own undo
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (mod && k === 'y') { e.preventDefault(); redo(); return; }
+    if (mod) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && sk) { e.preventDefault(); removeSelected(); }
     else if (e.key === 's' || e.key === 'S') splitAtPlayhead();
@@ -1277,8 +1340,8 @@ export async function videoCreatorView(el) {
   document.addEventListener('keydown', onKey);
   playBtn.innerHTML = icon('play', 22);
   await rebuildEngine();
-  if (restored) toast('Restored your last project');
+  record(); // the starting point for undo
   if (handed?.note) toast(handed.note);
   if (handed) saveDraft();
-  return { title: 'Video Creator', back: '#/studio', destroy: () => { dead = true; frameRO.disconnect(); document.removeEventListener('keydown', onKey); eng?.dispose(); project.clips.forEach((c) => c.objectUrl && URL.revokeObjectURL(c.objectUrl)); project.audios.forEach((a) => a.url && URL.revokeObjectURL(a.url)); } };
+  return { title: 'Video Creator', back: '#/studio', destroy: () => { dead = true; frameRO.disconnect(); document.removeEventListener('keydown', onKey); eng?.dispose(); blobs.forEach((u) => URL.revokeObjectURL(u)); } };
 }

@@ -904,3 +904,12 @@ button.acct-row:hover:not(:disabled) { background: var(--hover); } .acct-row:dis
 .qz-photo { cursor: zoom-in; } .qz-zoom { position: absolute; right: 12px; top: 12px; z-index: 1; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; backdrop-filter: blur(8px); }
 .qz-big { position: fixed; inset: 0; z-index: 250; background: #000; display: grid; place-items: center; cursor: zoom-out; animation: fadeIn .2s; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 .qz-big img { width: 100vw; height: 100vh; object-fit: contain; }
+/* video editor: undo/redo buttons, and the "continue your last video?" question */
+.vc-tb.vc-icon { padding: 7px 9px; } .vc-tb.vc-icon i { display: grid; }
+.modal-card.vc-draft { text-align: center; width: min(440px, 92vw); }
+.vc-draftpics { display: flex; justify-content: center; gap: 6px; margin: 4px 0 16px; min-height: 76px; }
+.vc-draftpics img { width: 76px; height: 76px; object-fit: cover; border-radius: 12px; box-shadow: 0 6px 16px rgba(0,0,0,.35); background: var(--skel); }
+.vc-draftpics img:nth-child(odd) { transform: rotate(-3deg); } .vc-draftpics img:nth-child(even) { transform: rotate(3deg) translateY(4px); }
+.vc-draftpics i { width: 76px; height: 76px; border-radius: 18px; display: grid; place-items: center; background: var(--active); color: var(--accent); }
+.vc-draft .modal-actions { justify-content: center; } .vc-draft .lead b { color: var(--fg); }
+.vc-draftnote { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
