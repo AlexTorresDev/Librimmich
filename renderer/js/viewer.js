@@ -297,8 +297,59 @@ export function openViewer(list, index) {
     if (current && current.el === el) current = null;
   }
 
+  // ---------- swipe: left / right for the next or previous photo, down to close ----------
+  // Works with a finger, a pen, or a mouse dragged far enough; the photo follows along and springs back if let go early.
+  let sw = null, swiped = false;
+  const moving = () => stage.firstElementChild;
+  stage.addEventListener('pointerdown', (ev) => {
+    if (z.s > 1.001 || (ev.pointerType === 'mouse' && ev.button !== 0) || ev.target.closest('video, button, a')) return;
+    if (sw) { sw = null; return; } // a second finger: not a swipe
+    sw = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now(), dx: 0, dy: 0, axis: null };
+  });
+  stage.addEventListener('pointermove', (ev) => {
+    if (!sw || ev.pointerId !== sw.id || z.s > 1.001) return;
+    sw.dx = ev.clientX - sw.x; sw.dy = ev.clientY - sw.y;
+    if (!sw.axis) {
+      if (Math.hypot(sw.dx, sw.dy) < 12) return;
+      sw.axis = Math.abs(sw.dx) > Math.abs(sw.dy) ? 'x' : sw.dy > 0 ? 'y' : null;
+      if (!sw.axis) { sw = null; return; } // an upward drag isn't a gesture here
+      try { stage.setPointerCapture(sw.id); } catch { /* pointer already gone */ }
+    }
+    const m = moving(); if (!m) return;
+    m.style.transition = 'none';
+    if (sw.axis === 'x') {
+      const edge = (sw.dx > 0 && i === 0) || (sw.dx < 0 && i === list.length - 1);
+      m.style.translate = `${edge ? sw.dx * 0.3 : sw.dx}px 0`; // resist at the first and last photo
+    } else {
+      const k = Math.max(0, sw.dy);
+      m.style.translate = `${sw.dx * 0.5}px ${k}px`; m.style.scale = String(Math.max(0.7, 1 - k / 900));
+      el.style.setProperty('--v-fade', String(Math.max(0.25, 1 - k / 400)));
+    }
+  });
+  const endSwipe = (ev) => {
+    if (!sw || ev.pointerId !== sw.id) return;
+    const { dx, dy, axis, t } = sw; sw = null;
+    if (!axis) return;
+    swiped = true; setTimeout(() => { swiped = false; }, 50); // so the release doesn't count as a click
+    const m = moving(), w = stage.clientWidth || 1, speed = (axis === 'x' ? Math.abs(dx) : dy) / Math.max(1, performance.now() - t);
+    const spring = () => { if (!m) return; m.style.transition = 'translate .25s cubic-bezier(.2,.8,.2,1), scale .25s'; m.style.translate = '0 0'; m.style.scale = '1'; el.style.setProperty('--v-fade', '1'); };
+    if (axis === 'y') { if (dy > 110 || (dy > 40 && speed > 0.6)) close(); else spring(); return; }
+    const d = dx < 0 ? 1 : -1, n = i + d;
+    if (n < 0 || n >= list.length || !(Math.abs(dx) > w * 0.2 || (Math.abs(dx) > 40 && speed > 0.5))) { spring(); return; }
+    if (m) { m.style.transition = 'translate .18s ease-in, opacity .18s'; m.style.translate = `${-d * w}px 0`; m.style.opacity = '0'; }
+    setTimeout(() => { go(d); requestAnimationFrame(() => slideIn(d)); }, 170);
+  };
+  /** The new photo glides in from the side the swipe came from. */
+  function slideIn(d) {
+    const m = moving(); if (!m) return;
+    m.style.transition = 'none'; m.style.translate = `${d * 70}px 0`; m.style.opacity = '0';
+    requestAnimationFrame(() => { m.style.transition = 'translate .28s cubic-bezier(.2,.8,.2,1), opacity .2s'; m.style.translate = '0 0'; m.style.opacity = '1'; });
+  }
+  stage.addEventListener('pointerup', endSwipe);
+  stage.addEventListener('pointercancel', (ev) => { if (sw && ev.pointerId === sw.id) { sw = null; const m = moving(); if (m) { m.style.translate = '0 0'; m.style.scale = '1'; } el.style.setProperty('--v-fade', '1'); } });
+
   document.addEventListener('keydown', onKey);
-  stage.addEventListener('click', (ev) => { if (ev.target === stage && z.s <= 1.001) close(); });
+  stage.addEventListener('click', (ev) => { if (!swiped && ev.target === stage && z.s <= 1.001) close(); });
   root.append(el);
   requestAnimationFrame(() => el.classList.add('open'));
   current = { el, close };

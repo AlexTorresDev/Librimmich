@@ -190,10 +190,10 @@
       if (dx > 70 && dy < 60 && getComputedStyle(document.getElementById('back-btn')).visibility !== 'hidden') history.back();
     }, { passive: true });
 
-    // swipe left / right in the photo viewer and slideshows = the arrow keys
+    // swipe left / right in slideshows = the arrow keys
     let sx = 0, sy = 0, st = 0, area = null;
     document.addEventListener('touchstart', (e) => {
-      area = e.touches.length === 1 ? e.target.closest('.viewer, .slideshow') : null;
+      area = e.touches.length === 1 ? e.target.closest('.slideshow') : null; // the photo viewer has its own swipe
       if (area) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }
     }, { passive: true });
     document.addEventListener('touchend', (e) => {
