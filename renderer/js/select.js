@@ -1,4 +1,4 @@
-import { h, icon, toast } from './util.js';
+import { h, icon, iconNode, toast } from './util.js';
 import { api } from './api.js';
 
 // Multi-select for every photo grid. Tick the circle on a photo (or Shift-click to tick a range); once anything is
@@ -39,7 +39,7 @@ export function toggle(el, a, range = false) {
 export function wireTile(el, a) {
   el._asset = a;
   if (picked.has(a.id)) el.classList.add('picked');
-  el.append(h('span', { class: 'selck', title: 'Select', html: icon('check', 14), onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggle(el, a, e.shiftKey); } }));
+  el.append(h('span', { class: 'selck', title: 'Select', onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggle(el, a, e.shiftKey); } }, iconNode('check', 14)));
 }
 export function selectClick(el, a, ev) {
   if (picked.size || ev.shiftKey || ev.ctrlKey || ev.metaKey) { ev.preventDefault(); toggle(el, a, ev.shiftKey); return true; }

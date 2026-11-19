@@ -179,8 +179,10 @@
       document.body.classList.toggle('scrolled', content.scrollTop > 44);
       document.body.classList.toggle('no-big-title', !content.querySelector('.page-head h1'));
     };
-    content?.addEventListener('scroll', titleState, { passive: true });
-    if (content) new MutationObserver(titleState).observe(content, { childList: true, subtree: true });
+    let scFrame = 0;
+    content?.addEventListener('scroll', () => { if (!scFrame) scFrame = requestAnimationFrame(() => { scFrame = 0; titleState(); }); }, { passive: true });
+    let tsFrame = 0; // at most once a frame, however many photos are being added
+    if (content) new MutationObserver(() => { if (!tsFrame) tsFrame = requestAnimationFrame(() => { tsFrame = 0; titleState(); }); }).observe(content, { childList: true, subtree: true });
 
     // ---- swipe in from the left edge = back, as in any iOS app ----
     let ex = -1, ey = 0;

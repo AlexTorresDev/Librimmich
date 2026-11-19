@@ -1,4 +1,4 @@
-import { h, icon, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration, releaseVideos } from './util.js';
+import { h, icon, iconNode, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration, releaseVideos } from './util.js';
 import { thumbUrl, videoUrl, searchAssets, isVideo, isLivePhoto, assetDetail } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
@@ -22,8 +22,8 @@ export function tile(a, onOpen) {
   el.append(h('i', { style: { paddingBottom: `${100 / ar}%` } }));
   el.append(h('img', { src: thumbUrl(a.id), loading: 'lazy', decoding: 'async', alt: '', draggable: 'false' }));
   if (isVideo(a)) { el.append(videoBadge(a)); attachPreview(el, a); }
-  if (a.isFavorite) el.append(h('span', { class: 'fav', html: icon('heart', 14) }));
-  if (isLivePhoto(a)) el.append(h('span', { class: 'livebadge', title: 'Live Photo', html: icon('live', 14) }));
+  if (a.isFavorite) el.append(h('span', { class: 'fav' }, iconNode('heart', 14)));
+  if (isLivePhoto(a)) el.append(h('span', { class: 'livebadge', title: 'Live Photo' }, iconNode('live', 14)));
   wireTile(el, a);
   return el;
 }
@@ -100,7 +100,7 @@ const durObserver = new IntersectionObserver((es) => {
 
 function videoBadge(a) {
   const el = h('span', { class: 'badge' });
-  const set = (sec) => { el.innerHTML = `${icon('video', 11)}${sec > 0 ? ' ' + fmtDuration(sec) : ''}`; };
+  const set = (sec) => { el.replaceChildren(iconNode('video', 11), sec > 0 ? ` ${fmtDuration(sec)}` : ''); };
   const sec = parseDuration(a.duration);
   set(sec);
   if (sec <= 0) { el._durJob = { a, set }; durObserver.observe(el); }
@@ -256,35 +256,48 @@ export function monthStream(months, { mode = 'month' } = {}) {
   for (const m of months) {
     const d = new Date(Date.UTC(+m.key.slice(0, 4), +m.key.slice(5), 1));
     const body = h('div', { class: 'mbody', style: { minHeight: `${estimate(m.count)}px` } });
-    const section = h('section', { class: 'month mmonth', 'data-key': m.key },
+    const section = h('section', { class: 'month mmonth', 'data-key': m.key, style: { containIntrinsicSize: `auto ${estimate(m.count) + 60}px` } },
       mode === 'month' ? h('h2', {}, monthLabel(d)) : h('h2', { class: 'mph-title' }, monthLabel(d)), body);
     groups.set(m.key, { section, body, count: m.count, assets: null, loaded: false, loading: false });
     root.append(section);
   }
 
+  // Big months are built a slice at a time, one slice per frame, so scrolling never stalls while a month fills in.
+  const SLICE = 150;
+  const later = (fn) => requestAnimationFrame(() => { if (!destroyed) fn(); });
   function render(g, items) {
     g.assets = items;
     g.body.replaceChildren();
-    g.body.style.minHeight = '';
     if (mode === 'month') {
-      const grid = h('div', { class: 'jgrid' });
-      for (const a of items) grid.append(tile(a, () => open(a)));
-      grid.append(h('span', { class: 'jfill' }));
+      const grid = h('div', { class: 'jgrid' }, h('span', { class: 'jfill' }));
       g.body.append(grid);
+      let k = 0;
+      const step = () => {
+        const frag = document.createDocumentFragment();
+        for (const end = Math.min(items.length, k + SLICE); k < end; k++) { const a = items[k]; frag.append(tile(a, () => open(a))); }
+        grid.insertBefore(frag, grid.lastChild);
+        if (k < items.length) later(step); else g.body.style.minHeight = '';
+      };
+      step();
       return;
     }
+    g.body.style.minHeight = '';
     g.section.querySelector('.mph-title')?.remove(); // day headings replace the month heading
-    let curKey = null, grid = null;
-    for (const a of items) {
-      const d = assetDate(a);
-      const k = `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
-      if (k !== curKey) {
-        curKey = k;
-        grid = h('div', { class: 'jgrid' }, h('span', { class: 'jfill' }));
-        g.body.append(h('div', { class: 'daygroup' }, h('h2', { class: 'dayh' }, dayLabel(d)), grid));
+    let curKey = null, grid = null, n = 0;
+    const step = () => {
+      for (const end = Math.min(items.length, n + SLICE); n < end; n++) {
+        const a = items[n], d = assetDate(a);
+        const k = `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+        if (k !== curKey) {
+          curKey = k;
+          grid = h('div', { class: 'jgrid' }, h('span', { class: 'jfill' }));
+          g.body.append(h('div', { class: 'daygroup' }, h('h2', { class: 'dayh' }, dayLabel(d)), grid));
+        }
+        grid.insertBefore(tile(a, () => open(a)), grid.lastChild);
       }
-      grid.insertBefore(tile(a, () => open(a)), grid.lastChild);
-    }
+      if (n < items.length) later(step);
+    };
+    step();
   }
 
   async function loadMonth(key) {

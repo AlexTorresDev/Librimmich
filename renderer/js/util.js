@@ -76,6 +76,15 @@ const P = {
   upload: '<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>',
 };
 
+/** An icon as a ready-made element, copied from a template: much cheaper than parsing SVG text for every photo tile. */
+const iconTpl = new Map();
+export function iconNode(name, size = 18) {
+  const k = `${name}:${size}`;
+  let t = iconTpl.get(k);
+  if (!t) { const d = document.createElement('div'); d.innerHTML = icon(name, size); t = d.firstChild; iconTpl.set(k, t); }
+  return t.cloneNode(true);
+}
+
 export const icon = (name, size = 18) =>
   `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;
 

@@ -917,3 +917,6 @@ button.acct-row:hover:not(:disabled) { background: var(--hover); } .acct-row:dis
 .sort-row { display: flex; align-items: center; gap: 8px; margin: 0 2px 14px; flex-wrap: wrap; } .sort-row .crumb { margin: 0; }
 .sort-gap { flex: 1; } .sort-lbl { color: var(--muted); font-size: 13px; }
 .sort-seg button { padding: 5px 12px; font-size: 13px; }
+/* long libraries: months and days that are off screen are neither laid out nor painted */
+.mmonth { content-visibility: auto; }
+.daygroup { content-visibility: auto; contain-intrinsic-size: auto 400px; }
