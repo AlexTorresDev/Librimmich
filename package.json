@@ -1,6 +1,6 @@
 {
   "name": "librimmich",
-  "version": "0.3.33",
+  "version": "0.3.34",
   "description": "A beautiful Windows desktop viewer for your Immich library",
   "license": "MIT",
   "main": "main.js",
