@@ -6,7 +6,7 @@ COPY package.json package-lock.json ./
 # only the map libraries the pages load; Electron and the builder are dev dependencies and are left out
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY renderer ./renderer
-COPY web/server.js ./web/server.js
+COPY web/server.js web/videokind.js ./web/
 COPY web/public ./web/public
 ENV PORT=2284 DATA_DIR=/data NODE_ENV=production
 RUN mkdir -p /data && chown node:node /data

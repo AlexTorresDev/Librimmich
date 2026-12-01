@@ -5,6 +5,14 @@ export const api = (path, opts) => window.bridge.api(path, opts);
 export const thumbUrl = (id, size = 'thumbnail') => `immich://asset/${id}/thumb?size=${size}`;
 export const originalUrl = (id) => `immich://asset/${id}/original`;
 export const videoUrl = (id) => `immich://asset/${id}/video`;
+// 'dv', 'hlg', 'hdr10', 'sdr' or null (only the web app's server can tell); remembered per video
+const kinds = new Map();
+export function videoKind(id) {
+  if (!window.bridge.videoKind) return Promise.resolve(null);
+  if (!kinds.has(id)) kinds.set(id, window.bridge.videoKind(id).then((k) => { if (!k) kinds.delete(id); return k; }));
+  return kinds.get(id);
+}
+export const kindLabel = (k) => (k === 'dv' ? 'Dolby Vision' : k === 'hlg' || k === 'hdr10' ? 'HDR' : '');
 export const personUrl = (id) => `immich://person/${id}`;
 
 // A Live Photo is a still plus a short hidden "motion" video. Immich marks the video as not visible, and the

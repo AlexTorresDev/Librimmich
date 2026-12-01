@@ -186,6 +186,9 @@ button, input, select { font: inherit; color: inherit; }
 .v-top { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 160px 0 22px; z-index: 3; background: linear-gradient(rgba(0,0,0,.5), transparent); -webkit-app-region: drag; }
 .v-actions { display: flex; gap: 4px; } .v-actions .icon-btn:hover { background: rgba(255,255,255,.14); }
 .v-count { opacity: .75; font-size: 13px; }
+.v-hdr { margin-left: 10px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.45); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+@media (max-width: 700px) { .v-hdr { position: absolute; left: 14px; top: calc(100% + 8px); margin: 0; background: rgba(0,0,0,.45); } }
+.hdrmark { font-size: 10px; font-weight: 700; letter-spacing: .2px; margin-right: 2px; }
 .v-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3; width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(255,255,255,.1); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .2s, background .2s; }
 .viewer:hover .v-nav { opacity: 1; } .v-nav:hover { background: rgba(255,255,255,.22); }
 .v-prev { left: 16px; } .v-next { right: 16px; transform: translateY(-50%) scaleX(-1); }

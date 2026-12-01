@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Readable } = require('stream');
+const { videoKind } = require('./videokind');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT) || 2284;
@@ -248,6 +249,43 @@ async function cast(req, res, token) {
   return await proxy(req, res, { key, ...s }, `/assets/${id}/original`, { extra: { 'X-Cast-SDR': `/cast/v.${id}.${key}.${exp}.${castSig('v', id, key, exp)}/video.mp4` } });
 }
 
+// ---------- which videos are HDR or Dolby Vision (read once from each file's header, then remembered) ----------
+const KIND_FILE = path.join(DATA_DIR, 'video-kinds.json');
+let kinds = new Map();
+try { kinds = new Map(Object.entries(JSON.parse(fs.readFileSync(KIND_FILE, 'utf8')))); } catch { /* none yet */ }
+let kindTimer = null;
+function saveKinds() {
+  if (kindTimer) return;
+  kindTimer = setTimeout(() => {
+    kindTimer = null;
+    try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(KIND_FILE + '.tmp', JSON.stringify(Object.fromEntries(kinds)), { mode: 0o600 }); fs.renameSync(KIND_FILE + '.tmp', KIND_FILE); } catch (e) { console.error('Could not save video kinds:', e.message); }
+  }, 3000);
+}
+let kindBusy = 0;
+const kindWaiting = [], kindJobs = new Map();
+async function kindOf(s, id) {
+  if (kindBusy >= 4) await new Promise((r) => kindWaiting.push(r));
+  kindBusy++;
+  try {
+    return await videoKind(async (from, length) => {
+      const r = await fetch(`${IMMICH}/api/assets/${id}/original`, { headers: { ...authHeaders(s), Range: `bytes=${from}-${from + length - 1}` }, signal: AbortSignal.timeout(20000) });
+      if (r.status === 416) return Buffer.alloc(0);
+      if (r.status !== 206) { await r.body?.cancel(); throw Object.assign(new Error(`Immich answered ${r.status}`), { status: r.status }); }
+      return Buffer.from(await r.arrayBuffer());
+    });
+  } finally { kindBusy--; kindWaiting.shift()?.(); }
+}
+async function kind(res, s, id) {
+  try {
+    if (!kinds.has(id)) {
+      if (!kindJobs.has(id)) kindJobs.set(id, kindOf(s, id).finally(() => kindJobs.delete(id)));
+      kinds.set(id, (await kindJobs.get(id)) || '');
+      saveKinds();
+    }
+    json(res, 200, { kind: kinds.get(id) || null }, { 'Cache-Control': 'private, max-age=86400' });
+  } catch { json(res, 200, { kind: null }); }
+}
+
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   try {
@@ -274,6 +312,7 @@ const server = http.createServer(async (req, res) => {
         if (parts[3] === 'thumb') return await proxy(req, res, s, `/assets/${id}/thumbnail?size=${encodeURIComponent(u.searchParams.get('size') || 'preview')}`, { cache: true });
         if (parts[3] === 'original') return await proxy(req, res, s, `/assets/${id}/original`, { download: u.searchParams.get('download') || '' });
         if (parts[3] === 'video') return await proxy(req, res, s, `/assets/${id}/video/playback`);
+        if (parts[3] === 'kind') return await kind(res, s, id);
         if (parts[3] === 'cast') return json(res, 200, castLinks(s, id, u.searchParams.get('name')));
       }
       return send(res, 404, 'not found');

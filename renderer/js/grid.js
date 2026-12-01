@@ -1,5 +1,5 @@
 import { h, icon, iconNode, assetDate, monthKey, monthLabel, dayLabel, parseDuration, fmtDuration, releaseVideos } from './util.js';
-import { thumbUrl, videoUrl, searchAssets, isVideo, isLivePhoto, assetDetail } from './api.js';
+import { thumbUrl, videoUrl, searchAssets, isVideo, isLivePhoto, assetDetail, videoKind, kindLabel } from './api.js';
 import { openViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 import { wireTile, selectClick } from './select.js';
@@ -98,9 +98,30 @@ const durObserver = new IntersectionObserver((es) => {
   for (const e of es) if (e.isIntersecting) { durObserver.unobserve(e.target); const job = e.target._durJob; if (job) { pendingDur.push(job); pumpDurations(); } }
 }, { rootMargin: '300px' });
 
+// "HDR" / "Dolby Vision" on a video, asked for as it scrolls into view and a few at a time (web app only).
+const pendingKind = [];
+let kindActive = 0;
+function pumpKinds() {
+  while (kindActive < 3 && pendingKind.length) {
+    const job = pendingKind.pop(); // the newest: what is on the screen now
+    if (!job.el.isConnected) continue;
+    kindActive++;
+    videoKind(job.id).then(job.set).finally(() => { kindActive--; pumpKinds(); });
+  }
+}
+const kindObserver = new IntersectionObserver((es) => {
+  for (const e of es) if (e.isIntersecting) { kindObserver.unobserve(e.target); const job = e.target._kindJob; if (job) { pendingKind.push(job); pumpKinds(); } }
+}, { rootMargin: '150px' });
+
 function videoBadge(a) {
   const el = h('span', { class: 'badge' });
-  const set = (sec) => { el.replaceChildren(iconNode('video', 11), sec > 0 ? ` ${fmtDuration(sec)}` : ''); };
+  let mark = '', len = 0;
+  const draw = () => { el.replaceChildren(mark ? h('b', { class: 'hdrmark' }, mark) : '', iconNode('video', 11), len > 0 ? ` ${fmtDuration(len)}` : ''); };
+  const set = (sec) => { len = sec; draw(); };
+  if (window.bridge.videoKind) {
+    el._kindJob = { el, id: a.id, set: (k) => { const l = k === 'dv' ? 'DV' : kindLabel(k); if (l) { mark = l; draw(); } } };
+    kindObserver.observe(el);
+  }
   const sec = parseDuration(a.duration);
   set(sec);
   if (sec <= 0) { el._durJob = { a, set }; durObserver.observe(el); }

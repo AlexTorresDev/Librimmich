@@ -43,9 +43,10 @@ sign-in cookie travels unprotected, and iOS won't treat the page as an installed
 ## AirPlay
 
 On an iPhone, iPad or Mac a video can go to a TV (the AirPlay button, or Screen Mirroring and then playing the video). The TV
-fetches it from this server by itself, so it has to be able to reach the same address as the phone. It gets the original, so HDR
-and Dolby Vision stay what they are; a receiver without HDR is told where Immich's SDR copy is (the `X-Cast-SDR` header, which
-the Airwave receiver understands). The links open one video each, for 12 hours or until the person signs out.
+fetches it from this server by itself, so it has to be able to reach the same address as the phone. When the phone sees
+something to AirPlay to, it plays the original, so what the TV gets is as it was shot, HDR and Dolby Vision included; otherwise
+it plays Immich's lighter copy. A receiver without HDR is told where Immich's SDR copy is (the `X-Cast-SDR` header, which the
+Airwave receiver understands). The links open one video each, for 12 hours or until the person signs out.
 
 ## What is different from the desktop app
 

@@ -1,5 +1,5 @@
 import { h, icon, fmtDateTime, placeOf, toast, releaseVideos } from './util.js';
-import { thumbUrl, originalUrl, videoUrl, personUrl, assetDetail, isVideo, isLivePhoto } from './api.js';
+import { thumbUrl, originalUrl, videoUrl, personUrl, assetDetail, isVideo, isLivePhoto, videoKind, kindLabel } from './api.js';
 import { startSlideshow } from './slideshow.js';
 import { addBaseLayer, pinIcon } from './maputil.js';
 
@@ -10,9 +10,11 @@ const INFO_KEY = 'librimmich.viewerInfo';
 const LIVE_KEY = 'librimmich.live';
 const livePref = () => { try { return localStorage.getItem(LIVE_KEY) !== '0'; } catch { return true; } };
 // AirPlay (Safari on an iPhone, iPad or Mac; only the web app can hand out links that a TV can open).
-// On the phone a video plays Immich's lighter copy; on a TV it plays the original, so HDR and Dolby Vision stay what they are.
+// With a TV in reach a video plays as it was shot, so HDR and Dolby Vision get there. (Swapping the original in only once it is on
+// the TV doesn't work while mirroring the screen: the phone hands over the address it has, without a word.) Elsewhere, on mobile
+// data say, it plays Immich's lighter copy.
 const canAirPlay = () => !!window.bridge.castLinks && 'webkitShowPlaybackTargetPicker' in HTMLVideoElement.prototype;
-let onTv = false; // the last video was playing on a TV: start the next one there with the original straight away
+let tvNear = null; // whether the phone sees something to AirPlay to; null until it has said
 const castMemo = new Map(); // asset id -> { t, links }
 function castLinks(a) {
   const hit = castMemo.get(a.id);
@@ -40,6 +42,7 @@ export function openViewer(list, index) {
   const stage = h('div', { class: 'v-stage' });
   const info = h('aside', { class: 'v-info' });
   const counter = h('div', { class: 'v-count' });
+  const hdrMark = h('span', { class: 'v-hdr', style: { display: 'none' } });
   const zoomLabel = h('span', { class: 'v-zoomlabel' });
   let liveOn = livePref();
   let liveVid = null, liveStartedFor = null;
@@ -52,7 +55,7 @@ export function openViewer(list, index) {
       // Close lives on the left so it can't be mistaken for (or sit next to) the Windows close button.
       h('div', { class: 'v-left' },
         h('button', { class: 'icon-btn v-close', title: 'Close (Esc)', html: icon('close'), onclick: () => close() }),
-        counter),
+        counter, hdrMark),
       h('div', { class: 'v-actions' },
         zoomLabel,
         liveBtn,
@@ -210,7 +213,7 @@ export function openViewer(list, index) {
       if (canAirPlay()) airPlayable(a, vid).then((l) => { links = l; });
       vid.addEventListener('error', () => {
         if (!vid.getAttribute('src')) return; // let go of on purpose
-        if (!retried) { retried = true; vid.src = links?.original || originalUrl(a.id); vid.play().catch(() => {}); return; } // the playback stream failed – try the original file
+        if (!retried) { retried = true; vid.dataset.failed = '1'; vid.src = (links && vid.src !== new URL(links.video, location.href).href) ? links.video : originalUrl(a.id); vid.play().catch(() => {}); return; } // that one can't play here – try the other (the original file, or Immich's converted copy)
         if (list[i] === a) videoFailed(a, vid);
       });
       stage.append(vid);
@@ -225,31 +228,40 @@ export function openViewer(list, index) {
     renderInfo(a);
     syncLive(a);
     editBtn.style.display = isVideo(a) ? 'none' : '';
+    hdrMark.style.display = 'none';
+    if (isVideo(a)) videoKind(a.id).then((k) => {
+      a._kind = k;
+      if (list[i] !== a) return;
+      hdrMark.textContent = kindLabel(k);
+      hdrMark.style.display = kindLabel(k) ? '' : 'none';
+      renderInfo(a);
+    });
     if (!isVideo(a)) airBtn.style.display = 'none';
     // always pull full detail (people, exact coordinates) for the info panel
     assetDetail(a.id).then((d) => { Object.assign(a, d); if (list[i] === a) { renderInfo(a); syncLive(a); } }).catch(() => {});
   }
 
-  // A video that can go to a TV: links that work without this phone's sign-in, and the original as soon as it is on the TV.
+  // A video that can go to a TV: links that work without this phone's sign-in, the original's when there is a TV.
   async function airPlayable(a, vid) {
     const links = await castLinks(a);
     if (list[i] !== a || !vid.isConnected) return links;
     if (!links) { vid.src = videoUrl(a.id); return null; }
     let now = null;
     const use = (kind) => {
-      if (now === kind) return;
+      if (now === kind || !vid.isConnected || vid.dataset.failed) return;
       const at = vid.currentTime, go = now === null || !vid.paused;
       now = kind;
       vid.src = links[kind];
       if (at > 0.4) vid.addEventListener('loadedmetadata', () => { try { vid.currentTime = at; } catch { /* from the start, then */ } }, { once: true });
       if (go) vid.play().catch(() => { /* needs a tap, like any video here */ });
     };
-    vid.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
-      onTv = !!vid.webkitCurrentPlaybackTargetIsWireless;
-      if (onTv) use('original');
+    vid.addEventListener('webkitplaybacktargetavailabilitychanged', (ev) => {
+      tvNear = ev.availability === 'available';
+      if (list[i] === a) airBtn.style.display = tvNear ? '' : 'none';
+      if (tvNear) use('original'); else if (now === null) use('video');
     });
-    vid.addEventListener('webkitplaybacktargetavailabilitychanged', (ev) => { if (list[i] === a) airBtn.style.display = ev.availability === 'available' ? '' : 'none'; });
-    use(onTv ? 'original' : 'video');
+    if (tvNear !== null) use(tvNear ? 'original' : 'video');
+    else setTimeout(() => { if (now === null) use('video'); }, 800);
     for (const n of [list[i + 1], list[i - 1]]) if (n && isVideo(n)) castLinks(n); // so the next swipe doesn't wait
     return links;
   }
@@ -298,6 +310,7 @@ export function openViewer(list, index) {
       row('Camera', [e.make, e.model].filter(Boolean).join(' ')),
       row('Lens', e.lensModel),
       row('Exposure', [e.fNumber && `ƒ/${e.fNumber}`, e.exposureTime && `${e.exposureTime}s`, e.iso && `ISO ${e.iso}`, e.focalLength && `${e.focalLength}mm`].filter(Boolean).join('  ')),
+      row('Picture', isVideo(a) && a._kind ? { dv: 'Dolby Vision', hlg: 'HDR (HLG)', hdr10: 'HDR10', sdr: 'SDR' }[a._kind] : ''),
       row('Size', e.exifImageWidth ? `${e.exifImageWidth} × ${e.exifImageHeight}` : ''),
       e.description ? h('p', { class: 'v-desc' }, e.description) : null].filter(Boolean));
 
