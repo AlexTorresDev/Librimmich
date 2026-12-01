@@ -210,7 +210,8 @@ async function proxy(req, res, s, target, { cache = false, download = '', extra 
   if (up.status === 401 && !s.apiKey) { sessions.delete(s.key); saveSessions(); } // the Immich sign-in ended (password changed, signed out there)
   const out = {};
   for (const h of PASS_RES) { const v = up.headers.get(h); if (v) out[h] = v; }
-  out['Cache-Control'] = cache && up.ok ? 'private, max-age=2592000' : 'no-store';
+  const photo = cache === 'photos' && /^image\//.test(up.headers.get('content-type') || '');
+  out['Cache-Control'] = (cache === true || photo) && up.ok ? 'private, max-age=2592000' : 'no-store';
   if (extra) Object.assign(out, extra);
   if (download) out['content-disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(download)}`;
   secure(res);
@@ -310,7 +311,7 @@ const server = http.createServer(async (req, res) => {
       if (parts[1] === 'person') return await proxy(req, res, s, `/people/${id}/thumbnail`, { cache: true });
       if (parts[1] === 'asset') {
         if (parts[3] === 'thumb') return await proxy(req, res, s, `/assets/${id}/thumbnail?size=${encodeURIComponent(u.searchParams.get('size') || 'preview')}`, { cache: true });
-        if (parts[3] === 'original') return await proxy(req, res, s, `/assets/${id}/original`, { download: u.searchParams.get('download') || '' });
+        if (parts[3] === 'original') return await proxy(req, res, s, `/assets/${id}/original`, { cache: 'photos', download: u.searchParams.get('download') || '' });
         if (parts[3] === 'video') return await proxy(req, res, s, `/assets/${id}/video/playback`);
         if (parts[3] === 'kind') return await kind(res, s, id);
         if (parts[3] === 'cast') return json(res, 200, castLinks(s, id, u.searchParams.get('name')));
