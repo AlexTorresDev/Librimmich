@@ -9,6 +9,20 @@ window.bridge.onDownloadProgress((p) => onProgress?.(p));
 const INFO_KEY = 'librimmich.viewerInfo';
 const LIVE_KEY = 'librimmich.live';
 const livePref = () => { try { return localStorage.getItem(LIVE_KEY) !== '0'; } catch { return true; } };
+// AirPlay (Safari on an iPhone, iPad or Mac; only the web app can hand out links that a TV can open).
+// On the phone a video plays Immich's lighter copy; on a TV it plays the original, so HDR and Dolby Vision stay what they are.
+const canAirPlay = () => !!window.bridge.castLinks && 'webkitShowPlaybackTargetPicker' in HTMLVideoElement.prototype;
+let onTv = false; // the last video was playing on a TV: start the next one there with the original straight away
+const castMemo = new Map(); // asset id -> { t, links }
+function castLinks(a) {
+  const hit = castMemo.get(a.id);
+  if (hit && Date.now() - hit.t < 6 * 3600e3) return hit.links;
+  const links = window.bridge.castLinks(a.id, a.originalFileName);
+  castMemo.set(a.id, { t: Date.now(), links });
+  links.then((l) => { if (!l) castMemo.delete(a.id); });
+  if (castMemo.size > 200) castMemo.delete(castMemo.keys().next().value);
+  return links;
+}
 const infoPref = () => { try { const v = localStorage.getItem(INFO_KEY); return v == null ? window.innerWidth >= 900 : v !== '0'; } catch { return true; } }; // details start closed on a phone, where they cover the photo
 
 export function openViewer(list, index) {
@@ -31,6 +45,7 @@ export function openViewer(list, index) {
   let liveVid = null, liveStartedFor = null;
   const liveBtn = h('button', { class: 'v-live', style: { display: 'none' }, onclick: () => toggleLive() });
   const editBtn = h('button', { class: 'icon-btn', title: 'Edit this photo', html: icon('edit'), onclick: () => { const a = list[i]; close(); location.hash = `#/studio/photo/${a.id}`; } });
+  const airBtn = h('button', { class: 'icon-btn v-air', title: 'AirPlay', style: { display: 'none' }, html: icon('airplay'), onclick: () => { try { stage.querySelector('video.v-video')?.webkitShowPlaybackTargetPicker(); } catch { /* no picker here */ } } });
   const dlBtn = h('button', { class: 'icon-btn v-dl', title: 'Download original (D)', html: icon('download'), onclick: () => download() });
   const el = h('div', { class: 'viewer' + (showInfo ? ' with-info' : '') },
     h('div', { class: 'v-top' },
@@ -42,6 +57,7 @@ export function openViewer(list, index) {
         zoomLabel,
         liveBtn,
         editBtn,
+        airBtn,
         dlBtn,
         h('button', { class: 'icon-btn', title: 'Shuffle slideshow', html: icon('shuffle'), onclick: () => { close(); startSlideshow({ title: 'Slideshow', assets: list }); } }),
         h('button', { class: 'icon-btn', title: 'Full screen (F)', html: icon('expand'), onclick: () => window.bridge.setFullscreen() }),
@@ -189,10 +205,12 @@ export function openViewer(list, index) {
       if (list[i] !== a) return;
     }
     if (isVideo(a)) {
-      const vid = h('video', { src: videoUrl(a.id), controls: true, autoplay: true, class: 'v-video' });
-      let retried = false;
+      const vid = h('video', { ...(canAirPlay() ? {} : { src: videoUrl(a.id) }), controls: true, autoplay: true, class: 'v-video', 'x-webkit-airplay': 'allow' });
+      let retried = false, links = null;
+      if (canAirPlay()) airPlayable(a, vid).then((l) => { links = l; });
       vid.addEventListener('error', () => {
-        if (!retried) { retried = true; vid.src = originalUrl(a.id); vid.play().catch(() => {}); return; } // the playback stream failed – try the original file
+        if (!vid.getAttribute('src')) return; // let go of on purpose
+        if (!retried) { retried = true; vid.src = links?.original || originalUrl(a.id); vid.play().catch(() => {}); return; } // the playback stream failed – try the original file
         if (list[i] === a) videoFailed(a, vid);
       });
       stage.append(vid);
@@ -207,8 +225,33 @@ export function openViewer(list, index) {
     renderInfo(a);
     syncLive(a);
     editBtn.style.display = isVideo(a) ? 'none' : '';
+    if (!isVideo(a)) airBtn.style.display = 'none';
     // always pull full detail (people, exact coordinates) for the info panel
     assetDetail(a.id).then((d) => { Object.assign(a, d); if (list[i] === a) { renderInfo(a); syncLive(a); } }).catch(() => {});
+  }
+
+  // A video that can go to a TV: links that work without this phone's sign-in, and the original as soon as it is on the TV.
+  async function airPlayable(a, vid) {
+    const links = await castLinks(a);
+    if (list[i] !== a || !vid.isConnected) return links;
+    if (!links) { vid.src = videoUrl(a.id); return null; }
+    let now = null;
+    const use = (kind) => {
+      if (now === kind) return;
+      const at = vid.currentTime, go = now === null || !vid.paused;
+      now = kind;
+      vid.src = links[kind];
+      if (at > 0.4) vid.addEventListener('loadedmetadata', () => { try { vid.currentTime = at; } catch { /* from the start, then */ } }, { once: true });
+      if (go) vid.play().catch(() => { /* needs a tap, like any video here */ });
+    };
+    vid.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      onTv = !!vid.webkitCurrentPlaybackTargetIsWireless;
+      if (onTv) use('original');
+    });
+    vid.addEventListener('webkitplaybacktargetavailabilitychanged', (ev) => { if (list[i] === a) airBtn.style.display = ev.availability === 'available' ? '' : 'none'; });
+    use(onTv ? 'original' : 'video');
+    for (const n of [list[i + 1], list[i - 1]]) if (n && isVideo(n)) castLinks(n); // so the next swipe doesn't wait
+    return links;
   }
 
   // Tell the user why a video won't play and give them a way to watch it anyway.

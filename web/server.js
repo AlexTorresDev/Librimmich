@@ -193,7 +193,7 @@ async function logout(req, res, s) {
 // ---------- pass-through to Immich ----------
 const PASS_REQ = ['content-type', 'range', 'accept', 'if-none-match', 'if-modified-since'];
 const PASS_RES = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'content-disposition'];
-async function proxy(req, res, s, target, { cache = false, download = '' } = {}) {
+async function proxy(req, res, s, target, { cache = false, download = '', extra = null } = {}) {
   const headers = { ...authHeaders(s) };
   for (const h of PASS_REQ) if (req.headers[h]) headers[h] = req.headers[h];
   const hasBody = !['GET', 'HEAD'].includes(req.method);
@@ -210,11 +210,42 @@ async function proxy(req, res, s, target, { cache = false, download = '' } = {})
   const out = {};
   for (const h of PASS_RES) { const v = up.headers.get(h); if (v) out[h] = v; }
   out['Cache-Control'] = cache && up.ok ? 'private, max-age=2592000' : 'no-store';
+  if (extra) Object.assign(out, extra);
   if (download) out['content-disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(download)}`;
   secure(res);
   res.writeHead(up.status, out);
   if (!up.body || req.method === 'HEAD') return res.end();
   Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
+}
+
+// ---------- casting (AirPlay) ----------
+// A TV fetches a video by itself, without this browser's cookie. So the page is given links that work on their own: each
+// opens one video (the original, or Immich's lighter copy) for a few hours, and stops working when the person signs out.
+const CAST_HOURS = 12;
+const CAST_SECRET_FILE = path.join(DATA_DIR, 'cast-secret');
+let castSecret;
+try { castSecret = fs.readFileSync(CAST_SECRET_FILE, 'utf8').trim(); } catch { /* none yet */ }
+if (!castSecret || castSecret.length < 64) {
+  castSecret = crypto.randomBytes(32).toString('hex');
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(CAST_SECRET_FILE, castSecret, { mode: 0o600 }); } catch (e) { console.error('Could not save the cast secret:', e.message); }
+}
+const castSig = (kind, id, key, exp) => crypto.createHmac('sha256', castSecret).update([kind, id, key, exp].join('|')).digest('base64url').slice(0, 32);
+function castLinks(s, id, name) {
+  const exp = Math.floor(Date.now() / 1000) + CAST_HOURS * 3600;
+  const base = String(name || '').replace(/[^\w.-]+/g, '_').slice(-80).replace(/^[._]+/, '') || 'video';
+  const link = (kind, file) => `/cast/${kind}.${id}.${s.key}.${exp}.${castSig(kind, id, s.key, exp)}/${file}`;
+  return { original: link('o', /\.\w{2,4}$/.test(base) ? base : base + '.mp4'), video: link('v', base.replace(/\.\w{2,4}$/, '') + '.mp4') };
+}
+async function cast(req, res, token) {
+  const m = /^([ov])\.([\w-]+)\.([a-f0-9]{64})\.(\d{1,12})\.([\w-]{32})$/.exec(token);
+  if (!m || !['GET', 'HEAD'].includes(req.method)) return send(res, 404, 'not found');
+  const [, kind, id, key, exp, sig] = m;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(castSig(kind, id, key, exp)))) return send(res, 404, 'not found');
+  const s = sessions.get(key);
+  if (Number(exp) * 1000 < Date.now() || !s || Date.now() > s.expires) return send(res, 410, 'This link has ended');
+  if (kind === 'v') return await proxy(req, res, { key, ...s }, `/assets/${id}/video/playback`);
+  // a TV without HDR (or that can't decode the original) is told where Immich's SDR copy is
+  return await proxy(req, res, { key, ...s }, `/assets/${id}/original`, { extra: { 'X-Cast-SDR': `/cast/v.${id}.${key}.${exp}.${castSig('v', id, key, exp)}/video.mp4` } });
 }
 
 // ---------- routes ----------
@@ -229,6 +260,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/auth/logout' && req.method === 'POST') return await logout(req, res, s);
     if (p === '/auth/me') return s ? json(res, 200, { name: s.name, email: s.email, version: VERSION }) : json(res, 401, { message: 'Not signed in' });
 
+    if (p.startsWith('/cast/')) return await cast(req, res, p.split('/')[2] || '');
+
     if (p.startsWith('/_immich/')) {
       if (!s) return json(res, 401, { message: 'Not signed in' });
       if (!['GET', 'HEAD'].includes(req.method) && !fromOurPage(req)) return json(res, 403, { message: 'Forbidden' });
@@ -241,6 +274,7 @@ const server = http.createServer(async (req, res) => {
         if (parts[3] === 'thumb') return await proxy(req, res, s, `/assets/${id}/thumbnail?size=${encodeURIComponent(u.searchParams.get('size') || 'preview')}`, { cache: true });
         if (parts[3] === 'original') return await proxy(req, res, s, `/assets/${id}/original`, { download: u.searchParams.get('download') || '' });
         if (parts[3] === 'video') return await proxy(req, res, s, `/assets/${id}/video/playback`);
+        if (parts[3] === 'cast') return json(res, 200, castLinks(s, id, u.searchParams.get('name')));
       }
       return send(res, 404, 'not found');
     }

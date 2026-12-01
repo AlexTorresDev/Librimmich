@@ -113,6 +113,10 @@
     },
     onBulkProgress: (cb) => { bulkCb = cb; },
     openOriginal: async (id) => { window.open(`/_immich/asset/${id}/original`, '_blank', 'noopener'); return id; },
+    // links to a video that a TV can open by itself (AirPlay): the original, and Immich's lighter copy
+    castLinks: async (id, name) => {
+      try { const r = await fetch(`/_immich/asset/${id}/cast?name=${encodeURIComponent(name || '')}`, { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch { return null; }
+    },
     onDownloadProgress: () => {},
     setFullscreen: async (want) => {
       const el = document.documentElement, on = !!document.fullscreenElement;

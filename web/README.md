@@ -40,6 +40,13 @@ session on Immich too.
 Use an `https://` address (for example through Tailscale Serve or your reverse proxy). Without HTTPS the
 sign-in cookie travels unprotected, and iOS won't treat the page as an installed app.
 
+## AirPlay
+
+On an iPhone, iPad or Mac a video can go to a TV (the AirPlay button, or Screen Mirroring and then playing the video). The TV
+fetches it from this server by itself, so it has to be able to reach the same address as the phone. It gets the original, so HDR
+and Dolby Vision stay what they are; a receiver without HDR is told where Immich's SDR copy is (the `X-Cast-SDR` header, which
+the Airwave receiver understands). The links open one video each, for 12 hours or until the person signs out.
+
 ## What is different from the desktop app
 
 - No music folder: pick a song file each time, or use the generated ambient music.

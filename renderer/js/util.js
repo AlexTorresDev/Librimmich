@@ -63,6 +63,7 @@ const P = {
   select: '<path d="M5 3v3M3 5h3M19 3v3M21 5h-3M5 21v-3M3 19h3M19 21v-3M21 19h-3M9 5h6M9 19h6M5 9v6M19 9v6"/>',
   flame: '<path d="M12 3s5 4 5 9a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  airplay: '<path d="M6 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-1"/><path d="M12 15l5 6H7z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
