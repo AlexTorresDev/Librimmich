@@ -1,5 +1,7 @@
 import { locale, t } from './i18n.js';
 
+export { t };
+
 export const $ = (s, r = document) => r.querySelector(s);
 
 // The pages build lists like [a, b, condition ? c : null]. The browser's own append/replaceChildren would print
