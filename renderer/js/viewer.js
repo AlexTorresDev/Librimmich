@@ -1,4 +1,4 @@
-import { h, icon, fmtDateTime, fmtDay, assetDate, placeOf, toast, releaseVideos } from './util.js';
+import { h, icon, fmtDateTime, fmtDay, assetDate, placeOf, toast, releaseVideos, t } from './util.js';
 import { thumbUrl, originalUrl, videoUrl, personUrl, assetDetail, isVideo, isLivePhoto, videoKind, kindLabel } from './api.js';
 import { startSlideshow } from './slideshow.js';
 import { addBaseLayer, pinIcon } from './maputil.js';
@@ -52,7 +52,7 @@ export function openViewer(list, index) {
   let liveVid = null, liveStartedFor = null;
   const liveBtn = h('button', { class: 'v-live', style: { display: 'none' }, onclick: () => toggleLive() });
   const editBtn = h('button', { class: 'icon-btn', title: 'Edit this photo', html: icon('edit'), onclick: () => { const a = list[i]; close(); location.hash = `#/studio/photo/${a.id}`; } });
-  const airBtn = h('button', { class: 'icon-btn v-air', title: 'AirPlay', style: { display: 'none' }, html: icon('airplay'), onclick: () => { try { stage.querySelector('video.v-video')?.webkitShowPlaybackTargetPicker(); } catch { /* no picker here */ } } });
+  const airBtn = h('button', { class: 'icon-btn v-air', title: 'Play on AirPlay', style: { display: 'none' }, html: icon('airplay'), onclick: () => { try { stage.querySelector('video.v-video')?.webkitShowPlaybackTargetPicker(); } catch { /* no picker here */ } } });
   const dlBtn = h('button', { class: 'icon-btn v-dl', title: 'Download original (D)', html: icon('download'), onclick: () => download() });
   const shuffleBtn = h('button', { class: 'icon-btn', title: 'Shuffle slideshow', html: icon('shuffle'), onclick: () => { close(); startSlideshow({ title: 'Slideshow', assets: list }); } });
   const infoBtn = h('button', { class: 'icon-btn v-infobtn', title: 'Info (I)', html: icon('info'), onclick: () => toggleInfo() });
@@ -116,13 +116,13 @@ export function openViewer(list, index) {
     liveBtn.style.display = live ? '' : 'none';
     if (phone) { // the still is what you came for; the motion plays while you hold the photo, or once for a tap on LIVE
       liveBtn.classList.remove('on');
-      liveBtn.innerHTML = `${icon('live', 15)}<span>LIVE</span>`;
+      liveBtn.innerHTML = `${icon('live', 15)}<span>${t('Live Photo')}</span>`;
       if (!live) stopLive();
       return;
     }
     liveBtn.classList.toggle('on', liveOn);
-    liveBtn.innerHTML = `${icon('live', 15)}<span>LIVE${liveOn ? '' : ' OFF'}</span>`;
-    liveBtn.title = liveOn ? 'Live Photo is on – click to show the still only (L)' : 'Live Photo is off – click to play the motion (L)';
+    liveBtn.innerHTML = `${icon('live', 15)}<span>${t(liveOn ? 'Live Photo' : 'Live Photo off')}</span>`;
+    liveBtn.title = t(liveOn ? 'Live Photo is on – click to show the still only (L)' : 'Live Photo is off – click to play the motion (L)');
     if (!live || !liveOn) { stopLive(); return; }
     if (liveStartedFor !== a.id && hiImg?.classList.contains('ready')) playLive(a);
   }
@@ -146,8 +146,8 @@ export function openViewer(list, index) {
     onProgress = (p) => { if (p.id === a.id && p.total) dlBtn.innerHTML = `<span class="dl-pct">${Math.round(p.got / p.total * 100)}%</span>`; };
     try {
       const path = await window.bridge.downloadOriginal(a.id, name);
-      if (path) { toast(`Saved original — ${path}`); window.bridge.reveal(path); }
-    } catch (e) { toast(`Download failed: ${e.message}`); }
+      if (path) { toast(t(`Saved original — ${path}`)); window.bridge.reveal(path); }
+    } catch (e) { toast(t(`Download failed: ${e.message}`)); }
     finally { downloading = false; dlBtn.disabled = false; dlBtn.innerHTML = icon('download'); onProgress = null; }
   }
 
@@ -235,7 +235,7 @@ export function openViewer(list, index) {
   // ---------- rendering ----------
   async function render() {
     const a = list[i];
-    counter.textContent = `${i + 1} of ${list.length}`;
+    counter.textContent = t(`${i + 1} of ${list.length}`);
     stage.replaceChildren();
     stopLive();
     releaseVideos(stage); // the previous item's video must stop downloading, not just disappear
@@ -318,7 +318,7 @@ export function openViewer(list, index) {
 
   // Tell the user why a video won't play and give them a way to watch it anyway.
   async function videoFailed(a, vid) {
-    const code = vid.error ? `${vid.error.message || 'error ' + vid.error.code}` : '';
+    const code = vid.error ? (vid.error.message || t(`Error code ${vid.error.code}`)) : '';
     let reason = 'This video’s format can’t be played by the built-in player. That’s common for iPhone (HEVC / H.265) videos.';
     try {
       const r = await fetch(originalUrl(a.id), { headers: { Range: 'bytes=0-0' } });
@@ -326,13 +326,13 @@ export function openViewer(list, index) {
     } catch (e) { reason = `The video couldn’t be reached: ${e.message}`; }
     const name = a.originalFileName || `${a.id}.mp4`;
     const open = h('button', { class: 'btn primary', onclick: async () => {
-      open.disabled = true; open.textContent = 'Opening…';
-      try { await window.bridge.openOriginal(a.id, name); } catch (e) { toast(`Couldn’t open it: ${e.message}`); }
-      open.disabled = false; open.textContent = 'Open in your video player';
+      open.disabled = true; open.textContent = t('Opening…');
+      try { await window.bridge.openOriginal(a.id, name); } catch (e) { toast(t(`Couldn’t open it: ${e.message}`)); }
+      open.disabled = false; open.textContent = t('Open in your video player');
     } }, 'Open in your video player');
     const card = h('div', { class: 'v-videoerr' },
       h('h3', {}, 'This video can’t play here'),
-      h('p', {}, reason),
+      h('p', {}, t(reason)),
       code ? h('small', {}, code) : null,
       h('div', { class: 'row-btns' }, open, h('button', { class: 'btn', onclick: () => download() }, 'Download original')));
     if (list[i] === a) vid.replaceWith(card);
