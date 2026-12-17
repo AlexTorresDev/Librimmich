@@ -72,4 +72,4 @@ It reads `renderer/` directly and swaps the Electron pieces for browser ones whe
 
 ## License
 
-[MIT](LICENSE). Not affiliated with the Immich project.
+[MIT](LICENSE). Original code: [Enthujan/Librimmich](https://development.enthujan.com/enthu-a2005/Librimmich). Not affiliated with the Immich project.
