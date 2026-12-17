@@ -1,4 +1,4 @@
-import { h, icon, toast, plural, fmtDuration, parseDuration } from '../util.js';
+import { h, icon, toast, plural, fmtDuration, parseDuration, t } from '../util.js';
 import { thumbUrl, videoUrl, isVideo } from '../api.js';
 import { pickAssets } from '../picker.js';
 import { createAmbient } from '../music.js';
@@ -1010,7 +1010,7 @@ export async function videoCreatorView(el) {
       if (au.kind === 'file') {
         const bs = project.beatSync?.id === au.id ? project.beatSync : null, bpm = waves.get(au.url)?.bpm;
         box.append(h('div', { class: 'vc-part beat' },
-          h('span', {}, bs ? `Beat sync is on: ${beatLabel(bs)}${bpm && (bs.mode || 'beat') === 'beat' ? ` (${bpm} BPM)` : ''}` : 'Change photos in time with this song'),
+          h('span', {}, bs ? `${t('Beat sync is on:')} ${beatLabel(bs)}${bpm && (bs.mode || 'beat') === 'beat' ? ` (${bpm} BPM)` : ''}` : 'Change photos in time with this song'),
           h('div', { class: 'pe-btnrow' },
             h('button', { class: 'btn primary', onclick: () => openBeatSync(au) }, h('i', { html: icon('beat', 15) }), bs ? 'Beat options' : 'Match photos to the beat'),
             bs ? h('button', { class: 'btn', onclick: () => { project.beatSync = null; change(false); } }, 'Turn off') : null)));
@@ -1096,13 +1096,13 @@ export async function videoCreatorView(el) {
         window.bridge.web ? null : src('folder', 'Music folder', 'Choose where your songs are', async () => { try { await window.bridge.pickMusicFolder(); } catch { /* cancelled */ } load(); }),
         src('memories', 'Soft ambient', 'Made for you, no file needed', () => { close(); addAmbient(); })),
       pcInp, q, list,
-      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: close }, 'Close'))));
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', 'data-modal-close': true, onclick: close }, 'Close'))));
     document.getElementById('overlay-root').append(modal);
     paint(); load();
   }
 
   // ---------- beat sync: photos change on the beats of a song ----------
-  const beatLabel = (bs) => ((bs.mode || 'beat') === 'beat' ? `a new photo every ${bs.every === 1 ? 'beat' : `${bs.every} beats`}` : bs.mode === 'bass' ? 'a new photo on the bass hits' : 'a new photo on the strong hits');
+  const beatLabel = (bs) => t((bs.mode || 'beat') === 'beat' ? `a new photo every ${bs.every === 1 ? 'beat' : `${bs.every} beats`}` : bs.mode === 'bass' ? 'a new photo on the bass hits' : 'a new photo on the strong hits');
   /** Works out where the song's beats fall in the video and (when beat sync is on) sets clip lengths so cuts land on them. */
   function applyBeatSync(force = false) {
     const bs = project.beatSync; if (!bs) { project.beats = []; return; }
@@ -1180,7 +1180,7 @@ export async function videoCreatorView(el) {
       if (o.cuts === 'cut') project.transition = 'cut'; else if (o.cuts === 'fade') { project.transition = 'fade'; project.transLen = 0.2; }
       project.beatSync = { ...o };
       applyBeatSync(true); change(true);
-      toast(`Beat sync is on: ${beatLabel(o)}.`);
+      toast(`${t('Beat sync is on:')} ${beatLabel(o)}.`);
     };
   }
 
@@ -1299,7 +1299,7 @@ export async function videoCreatorView(el) {
     const dest = h('select', { class: 'sel' }, h('option', { value: 'save' }, 'Save to this PC'), h('option', { value: 'upload' }, 'Upload to Immich'), h('option', { value: 'both' }, 'Both'));
     const bar = h('div', { class: 'xp-bar' }, h('i')), status = h('div', { class: 'xp-status' }, 'Ready');
     let cancel = false, running = false;
-    const go = h('button', { class: 'btn primary' }, 'Start export'), close = h('button', { class: 'btn' }, 'Close');
+    const go = h('button', { class: 'btn primary' }, 'Start export'), close = h('button', { class: 'btn', 'data-modal-close': true }, 'Close');
     const total = Math.round((eng?.total || 0));
     const modal = h('div', { class: 'modal' }, h('div', { class: 'modal-card' },
       h('h2', {}, 'Export video'),

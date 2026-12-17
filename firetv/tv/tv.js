@@ -127,7 +127,7 @@
   function goBack() {
     const modal = $('.modal');
     if (modal) {
-      const close = [...modal.querySelectorAll('.btn')].find((b) => b.textContent.trim() === 'Close');
+      const close = modal.querySelector('[data-modal-close]');
       if (close) { close.click(); return null; }
     } else if ($('.viewer') || $('.slideshow')) { press('Escape'); return null; }
     else {

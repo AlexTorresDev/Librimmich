@@ -1,11 +1,11 @@
 import { getSort, sortControl, sortGroups, sizesFor } from '../sizes.js';
-import { h, icon, toast, plural, assetDate, monthKey, fmtDay, dayLabel, placeOf, releaseVideos, fmtBytes, fmtDuration, parseDuration } from '../util.js';
+import { h, icon, toast, plural, assetDate, monthKey, monthName, fmtDay, dayLabel, placeOf, releaseVideos, fmtBytes, fmtDuration, parseDuration } from '../util.js';
 import { api, searchAssets, thumbUrl, originalUrl, videoUrl, timelineMonths, isVideo, assetDetail } from '../api.js';
 
 // Clean Up: swipe through one month of photos (left = delete, right = keep), review what you marked,
 // confirm, and only then does anything leave the server. Nothing is deleted before the final confirmation.
 
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_NAMES = Array.from({ length: 12 }, (_, month) => monthName(new Date(Date.UTC(2020, month, 1))));
 const PROGRESS = (key) => `librimmich.cleanup.${key}`;
 const VIDEOS_KEY = 'librimmich.cleanup.videos';
 

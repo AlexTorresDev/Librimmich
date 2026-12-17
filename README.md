@@ -49,6 +49,7 @@ Language packs live in `renderer/lang/`. To add a language, add its code, displa
 `index.json`, then create a matching `<code>.json` file. Use the existing English UI text as each key;
 untranslated text falls back to English. Dynamic messages can use `{name}` placeholders in both the
 English key and translated value.
+The selected language is saved locally and also applies to Electron's update dialogs and custom file-dialog labels.
 
 ## Code signing
 Builds are unsigned. Signing needs a purchased certificate; set `CSC_LINK` and `CSC_KEY_PASSWORD` before building and electron-builder signs automatically.

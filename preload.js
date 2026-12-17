@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('bridge', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   getLanguageIndex: () => ipcRenderer.invoke('language:index'),
   getLanguagePack: (language) => ipcRenderer.invoke('language:load', language),
+  setLanguage: (language) => ipcRenderer.invoke('language:set', language),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   listAccounts: () => ipcRenderer.invoke('accounts:list'),
   switchAccount: (id) => ipcRenderer.invoke('accounts:switch', id),

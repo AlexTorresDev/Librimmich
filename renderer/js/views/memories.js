@@ -1,4 +1,4 @@
-import { h, icon, assetDate, fmtRange, fmtDay, plural, placeOf, monthLabel, toast } from '../util.js';
+import { h, icon, assetDate, fmtRange, fmtDay, plural, placeOf, monthLabel, toast, t } from '../util.js';
 import { exportMemory } from '../export.js';
 import { api, thumbUrl, fetchMany, spreadPick, isVideo } from '../api.js';
 import { assetGrid } from '../grid.js';
@@ -15,7 +15,7 @@ function topBy(items, fn, n = 3, min = 1) {
   return [...c.entries()].filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
 }
 
-const joinNames = (n) => (n.length <= 1 ? n[0] || '' : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
+const joinNames = (n) => (n.length <= 1 ? n[0] || '' : `${n.slice(0, -1).join(', ')} ${t('and')} ${n[n.length - 1]}`);
 
 function summarize(assets, place) {
   const vids = assets.filter(isVideo).length;
@@ -25,7 +25,9 @@ function summarize(assets, place) {
   const people = topBy(assets.flatMap((a) => a.people || []), (p) => p.name, 3);
   const cities = topBy(assets, (a) => a.exifInfo?.city, 4);
   const camera = topBy(assets, (a) => a.exifInfo?.model, 1, 5)[0];
-  const parts = [`${plural(photos, 'photo')}${vids ? ` and ${plural(vids, 'video')}` : ''} across ${plural(days, 'day')}${place ? ` in ${place}` : ''}.`];
+  const parts = [vids
+    ? `${plural(photos, 'photo')} and ${plural(vids, 'video')} across ${plural(days, 'day')}${place ? ` in ${place}` : ''}.`
+    : `${plural(photos, 'photo')} across ${plural(days, 'day')}${place ? ` in ${place}` : ''}.`];
   if (cities.length > 1) parts.push(`Stops included ${joinNames(cities)}.`);
   if (people.length) parts.push(`With ${joinNames(people)}.`);
   if (camera) parts.push(`Mostly shot on ${camera}.`);

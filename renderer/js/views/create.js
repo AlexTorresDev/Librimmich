@@ -1,4 +1,5 @@
-import { h, icon, toast, plural, assetDate, fmtRange } from '../util.js';
+import { h, icon, toast, plural, assetDate, fmtRange, monthName } from '../util.js';
+import { t } from '../i18n.js';
 import { api, personUrl, fetchMany, assetDetail } from '../api.js';
 import { toApi } from './search.js';
 import { makeCustomMemory } from './memories.js';
@@ -18,6 +19,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
 const lastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const localizedMonth = (month) => monthName(new Date(Date.UTC(2020, month, 1)));
 
 /**
  * Turns a sentence into filters. Names of people and places are matched against the library,
@@ -95,13 +97,13 @@ export function parsePrompt(text, ctx) {
   rest = rest.replace(/\blast\b/g, ' ');
 
   if (year != null) {
-    if (month != null) { out.from = iso(year, month, 1); out.to = iso(year, month, lastDay(year, month)); out.chips.push(`${cap(MONTHS[month])} ${year}`); }
+    if (month != null) { out.from = iso(year, month, 1); out.to = iso(year, month, lastDay(year, month)); out.chips.push(`${localizedMonth(month)} ${year}`); }
     else if (season) {
       const [sm, em, dy] = { summer: [5, 7, 0], autumn: [8, 10, 0], spring: [2, 4, 0], winter: [11, 1, -1] }[season];
       out.from = iso(year + dy, sm, 1); out.to = iso(year + dy + (season === 'winter' ? 1 : 0), em, lastDay(year + dy + (season === 'winter' ? 1 : 0), em));
-      out.chips.push(`${cap(season)} ${year}`);
+      out.chips.push(`${t(cap(season))} ${year}`);
     } else { out.from = iso(year, 0, 1); out.to = iso(year, 11, 31); out.chips.push(String(year)); }
-  } else if (month != null) { out.chips.push(`${cap(MONTHS[month])} (add a year to use it)`); }
+  } else if (month != null) { out.chips.push(`${localizedMonth(month)} (${t('add a year to use it')})`); }
 
   // ----- whatever is left describes the content -----
   const words = rest.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w));

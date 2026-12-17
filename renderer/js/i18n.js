@@ -20,6 +20,10 @@ const preferredLanguage = () => {
 export const language = preferredLanguage();
 export const locale = languages.find(({ code }) => code === language).locale;
 document.documentElement.lang = language;
+if (window.bridge?.setLanguage) {
+  try { await window.bridge.setLanguage(language); }
+  catch (error) { console.error('Could not sync the language preference with the desktop app.', error); }
+}
 
 const translations = window.bridge?.getLanguagePack
   ? await window.bridge.getLanguagePack(language)
@@ -38,8 +42,9 @@ const parameterizedTranslations = Object.entries(translations)
       }
       return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }).join('');
-    return { pattern: new RegExp(`^${pattern}$`), parameters, value };
-  });
+    return { pattern: new RegExp(`^${pattern}$`), parameters, value, specificity: template.replace(/\{\w+\}/g, '').length };
+  })
+  .sort((a, b) => b.specificity - a.specificity);
 
 export function t(value) {
   const text = String(value);
@@ -52,8 +57,9 @@ export function t(value) {
   return text;
 }
 
-export function setLanguage(next) {
+export async function setLanguage(next) {
   if (!languageCodes.has(next)) throw new Error(`Unsupported language: ${next}`);
+  if (window.bridge?.setLanguage) await window.bridge.setLanguage(next);
   try {
     localStorage.setItem(STORAGE_KEY, next);
   } catch (e) {

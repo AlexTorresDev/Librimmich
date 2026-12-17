@@ -11,7 +11,10 @@ import { language, languages, setLanguage, t } from '../js/i18n.js';
     option.selected = language === code;
     return option;
   }));
-  languageSelect.onchange = (e) => setLanguage(e.target.value);
+  languageSelect.onchange = async (e) => {
+    try { await setLanguage(e.target.value); }
+    catch (error) { $('msg').textContent = error.message; }
+  };
   // people who signed in on this device before: tap one to fill in their email
   const KEY = 'librimmich.recentAccounts';
   const recent = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };

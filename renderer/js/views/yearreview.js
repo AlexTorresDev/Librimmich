@@ -9,7 +9,6 @@ import { clipOf, isCameraPhoto, evenly, newId } from '../fx.js';
 import { openInVideoCreator } from './videocreator.js';
 
 const MAX = 6000; // photos looked at for the detailed numbers
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dayKey = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 
 export async function yearView(el, { year } = {}) {
@@ -69,7 +68,7 @@ export async function yearView(el, { year } = {}) {
   const tile = (cls, label, big, sub, extra) => h('div', { class: `yr-tile ${cls}` }, h('span', { class: 'yr-lbl' }, label), big != null ? h('b', {}, big) : null, sub ? h('small', {}, sub) : null, extra || null);
   const maxM = Math.max(1, ...perMonth);
   const monthChart = h('div', { class: 'yr-bars' }, perMonth.map((n, i) => h('div', { class: `yr-bar${i === bestMonth ? ' top' : ''}`, title: `${monthName(new Date(Date.UTC(y, i)))}: ${n.toLocaleString()}` },
-    h('i', { style: { height: `${Math.max(2, (n / maxM) * 100)}%` } }), h('span', {}, MON[i][0]))));
+    h('i', { style: { height: `${Math.max(2, (n / maxM) * 100)}%` } }), h('span', {}, monthName(new Date(Date.UTC(y, i))).slice(0, 1)))));
   const maxH = Math.max(1, ...hours);
   const hourChart = h('div', { class: 'yr-hours' }, hours.map((n, i) => h('i', { class: i === topHour ? 'top' : '', style: { height: `${Math.max(3, (n / maxH) * 100)}%` }, title: `${hh(i)}: ${n}` })));
   const thumbs = (arr, n) => h('div', { class: 'yr-thumbs' }, arr.slice(0, n).map((a, i) => h('img', { src: thumbUrl(a.id), alt: '', loading: 'lazy', onclick: () => openViewer(arr, i) })));
@@ -88,7 +87,7 @@ export async function yearView(el, { year } = {}) {
     hero,
     total > list.length ? h('p', { class: 'fx-muted' }, `The numbers below come from ${list.length.toLocaleString()} of your ${total.toLocaleString()} photos and videos from ${y}.`) : null,
     h('div', { class: 'yr-grid' },
-      tile('wide', 'Month by month', MON[bestMonth] === undefined ? '' : `${monthName(new Date(Date.UTC(y, bestMonth)))}`, `was your busiest month, with ${perMonth[bestMonth].toLocaleString()} photos`, monthChart),
+      tile('wide', 'Month by month', monthName(new Date(Date.UTC(y, bestMonth))), `was your busiest month, with ${perMonth[bestMonth].toLocaleString()} photos`, monthChart),
       tile('', 'Busiest day', busiest[1].length.toLocaleString(), dayLabel(assetDate(busiest[1][0])), thumbs(busiest[1], 4)),
       tile('', 'Longest streak', `${streak} ${streak === 1 ? 'day' : 'days'}`, streak > 1 ? `in a row with photos, up to ${fmtDay(new Date(`${streakEnd}T12:00:00Z`))}` : 'Take a photo two days running to start one'),
       tile('', 'You’re', hourWord, `Most photos are taken around ${hh(topHour)}`, hourChart),

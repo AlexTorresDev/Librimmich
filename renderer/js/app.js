@@ -223,7 +223,7 @@ async function showSettings({ firstRun = false, addAccount = false } = {}) {
   const ver = h('span', {}, 'Librimmich');
   window.bridge.version().then((v) => { ver.textContent = `Librimmich v${v}`; });
   const theme = h('select', {}, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Windows']].map(([v, l]) => h('option', { value: v, selected: (s.prefs.theme || 'dark') === v }, l)));
-  const lang = h('select', { value: language, onchange: (e) => setLanguage(e.target.value) },
+  const lang = h('select', { value: language, onchange: async (e) => { try { await setLanguage(e.target.value); } catch (error) { toast(error.message); } } },
     languages.map(({ code, name }) => h('option', { value: code, selected: language === code }, name)));
   const folderLabel = h('small', {}, s.musicFolder ? `Using ${s.musicFolder}` : 'No folder chosen — a gentle generated ambient soundtrack plays instead.');
   const msg = h('div', { class: 'form-msg' });
@@ -292,7 +292,7 @@ async function showSettings({ firstRun = false, addAccount = false } = {}) {
       perms, cacheLabel),
     msg,
     h('div', { class: 'modal-actions' },
-      firstRun ? null : h('button', { type: 'button', class: 'btn', onclick: () => overlay.remove() }, 'Close'),
+      firstRun ? null : h('button', { type: 'button', class: 'btn', 'data-modal-close': true, onclick: () => overlay.remove() }, 'Close'),
       h('button', { type: 'submit', class: 'btn primary' }, firstRun ? 'Connect' : 'Save')));
   if (s.web) card.querySelectorAll('.desk-only').forEach((e) => e.remove()); // the web app has no folders or saved data on this device
   const overlay = h('div', { class: 'modal' }, card);

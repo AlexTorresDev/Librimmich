@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
-const { checkForUpdates, startAutoUpdate } = require('./updater');
+const { checkForUpdates, startAutoUpdate, setLanguage: setUpdaterLanguage } = require('./updater');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'immich', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },
@@ -16,6 +16,16 @@ app.setAppUserModelId('app.librimmich');
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const cacheDir = (sub) => path.join(app.getPath('userData'), 'cache', sub);
+const languageIndex = JSON.parse(fs.readFileSync(path.join(__dirname, 'renderer', 'lang', 'index.json'), 'utf8'));
+const supportedLanguage = (code) => languageIndex.languages.some((language) => language.code === code);
+const deviceLanguage = languageIndex.languages.find(({ code }) => app.getLocale().toLowerCase().startsWith(code))?.code || languageIndex.default;
+let nativeTranslations = {};
+const setNativeLanguage = (code) => {
+  if (!supportedLanguage(code)) throw new Error(`Unsupported language: ${code}`);
+  nativeTranslations = JSON.parse(fs.readFileSync(path.join(__dirname, 'renderer', 'lang', `${code}.json`), 'utf8'));
+  setUpdaterLanguage(code);
+};
+const nativeText = (text) => nativeTranslations[text] || text;
 
 function loadSettings() {
   try {
@@ -27,15 +37,15 @@ function loadSettings() {
     // saved accounts: every Immich login this PC has used, so you can switch between them
     const accounts = (raw.accounts || []).map((a) => ({ id: a.id, name: a.name || '', email: a.email || '', serverUrl: a.serverUrl || '',
       apiKey: a.keyEnc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(a.keyEnc, 'base64')) : a.key || '' })).filter((a) => a.apiKey);
-    return { serverUrl: raw.serverUrl || '', apiKey, musicFolder: raw.musicFolder || '', prefs: raw.prefs || {}, accounts };
+    return { serverUrl: raw.serverUrl || '', apiKey, musicFolder: raw.musicFolder || '', prefs: raw.prefs || {}, accounts, language: supportedLanguage(raw.language) ? raw.language : deviceLanguage };
   } catch {
-    return { serverUrl: '', apiKey: '', musicFolder: '', prefs: {}, accounts: [] };
+    return { serverUrl: '', apiKey: '', musicFolder: '', prefs: {}, accounts: [], language: deviceLanguage };
   }
 }
 
 function saveSettings(s) {
   const enc = safeStorage.isEncryptionAvailable();
-  const out = { serverUrl: s.serverUrl, musicFolder: s.musicFolder, prefs: s.prefs || {} };
+  const out = { serverUrl: s.serverUrl, musicFolder: s.musicFolder, prefs: s.prefs || {}, language: s.language || deviceLanguage };
   if (enc) out.apiKeyEnc = safeStorage.encryptString(s.apiKey).toString('base64');
   else out.apiKey = s.apiKey;
   out.accounts = (s.accounts || []).map(({ apiKey, ...a }) => ({ ...a, ...(enc ? { keyEnc: safeStorage.encryptString(apiKey).toString('base64') } : { key: apiKey }) }));
@@ -309,6 +319,7 @@ else app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized())
 app.whenReady().then(() => {
   if (!gotLock) return;
   settings = loadSettings();
+  setNativeLanguage(settings.language);
   rememberCurrent().catch(() => {}); // the login from before accounts existed becomes the first saved account
   // OpenStreetMap's tile policy requires an identifying User-Agent.
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://tile.openstreetmap.org/*', 'https://*.tile.openstreetmap.org/*'] }, (d, cb) => {
@@ -430,6 +441,15 @@ app.whenReady().then(() => {
 
   const accountList = () => (settings.accounts || []).map((a) => ({ id: a.id, name: a.name, email: a.email, serverUrl: a.serverUrl, current: a === currentAccount() }));
   ipcMain.handle('language:index', () => JSON.parse(fs.readFileSync(path.join(__dirname, 'renderer', 'lang', 'index.json'), 'utf8')));
+  ipcMain.handle('language:set', (_e, code) => {
+    if (!supportedLanguage(code)) throw new Error(`Unsupported language: ${code}`);
+    if (settings.language !== code) {
+      settings.language = code;
+      saveSettings(settings);
+    }
+    setNativeLanguage(code);
+    return true;
+  });
   ipcMain.handle('language:load', (_e, code) => {
     const langDir = path.join(__dirname, 'renderer', 'lang');
     const index = JSON.parse(fs.readFileSync(path.join(langDir, 'index.json'), 'utf8'));
@@ -517,7 +537,7 @@ app.whenReady().then(() => {
       const ext = path.extname(fname).slice(1);
       const r = await dialog.showSaveDialog(win, {
         defaultPath: path.join(app.getPath('downloads'), fname),
-        filters: ext ? [{ name: ext.toUpperCase() + ' file', extensions: [ext] }, { name: 'All files', extensions: ['*'] }] : undefined,
+        filters: ext ? [{ name: `${ext.toUpperCase()} ${nativeText('file')}`, extensions: [ext] }, { name: nativeText('All files'), extensions: ['*'] }] : undefined,
       });
       if (r.canceled || !r.filePath) return null;
       dest = r.filePath;
@@ -531,7 +551,7 @@ app.whenReady().then(() => {
     const win = BrowserWindow.fromWebContents(e.sender);
     let dir = process.env.LIBRIMMICH_SAVE_DIR; // automated tests: skip the dialog
     if (!dir) {
-      const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the downloads', defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+      const r = await dialog.showOpenDialog(win, { title: nativeText('Choose a folder for the downloads'), defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
       if (r.canceled || !r.filePaths[0]) return null;
       dir = r.filePaths[0];
     }

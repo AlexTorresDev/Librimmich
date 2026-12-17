@@ -18,6 +18,34 @@ const RAW = `https://${HOST}/enthu-a2005/librimmich-release/raw/branch/main/`;
 const SETUP = 'Librimmich-Setup.exe';
 const PORTABLE = 'Librimmich-portable.exe';
 const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+let translations = {};
+
+function setLanguage(code) {
+  const dir = path.join(__dirname, 'renderer', 'lang');
+  const index = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8'));
+  if (!index.languages.some((language) => language.code === code)) throw new Error(`Unsupported language: ${code}`);
+  translations = JSON.parse(fs.readFileSync(path.join(dir, `${code}.json`), 'utf8'));
+}
+
+function translate(text) {
+  if (Object.hasOwn(translations, text)) return translations[text];
+  for (const [template, value] of Object.entries(translations)
+    .sort((a, b) => b[0].replace(/\{\w+\}/g, '').length - a[0].replace(/\{\w+\}/g, '').length)) {
+    const parameters = [];
+    const pattern = template.split(/(\{\w+\})/).map((part) => {
+      if (/^\{\w+\}$/.test(part)) { parameters.push(part.slice(1, -1)); return '(.+?)'; }
+      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('');
+    const matches = text.match(new RegExp(`^${pattern}$`));
+    if (matches) return parameters.reduce((result, name, i) => result.replaceAll(`{${name}}`, matches[i + 1]), value);
+  }
+  return text;
+}
+
+const format = (template, values = {}) => Object.entries(values).reduce(
+  (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+  translations[template] || template,
+);
 
 // Text (no dest) or a file (dest); a file resolves to its SHA-256 in hex, worked out while it downloads.
 function get(url, dest, redirects = 5) {
@@ -76,30 +104,30 @@ async function checkForUpdates(manual = false) {
     const latest = (await get(`${RAW}VERSION.txt?t=${Date.now()}`)).trim();
     const current = app.getVersion();
     if (!/^\d+\.\d+\.\d+$/.test(latest) || !newer(latest, current)) {
-      if (manual) await dialog.showMessageBox({ type: 'info', message: `${APP} is up to date`, detail: `You have v${current}.` });
+      if (manual) await dialog.showMessageBox({ type: 'info', message: format('Librimmich is up to date'), detail: format('You have v{version}.', { version: current }) });
       return { status: 'current', current };
     }
     if (!manual && declined === latest) return { status: 'declined', latest };
     const win = BrowserWindow.getAllWindows()[0];
-    const ask = await dialog.showMessageBox(win, { type: 'info', buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1, message: `${APP} v${latest} is available`, detail: `You have v${current}. The ${portable ? 'new portable version' : 'installer'} will be saved to your Downloads folder and checked before anything runs.` });
+    const ask = await dialog.showMessageBox(win, { type: 'info', buttons: [format('Download'), format('Later')], defaultId: 0, cancelId: 1, message: format('Librimmich v{version} is available', { version: latest }), detail: `${format('You have v{version}.', { version: current })} ${format('The {package} will be saved to your Downloads folder and checked before anything runs.', { package: format(portable ? 'new portable version' : 'installer') })}` });
     if (ask.response !== 0) { declined = latest; return { status: 'declined', latest }; }
     const name = portable ? PORTABLE : SETUP;
     const file = path.join(app.getPath('downloads'), portable ? `${APP}-${latest}-portable.exe` : `${APP}-Setup-${latest}.exe`);
     const hash = await downloadVerified(name, file);
     if (portable) {
       shell.showItemInFolder(file);
-      await dialog.showMessageBox(win, { type: 'info', message: `${APP} v${latest} is downloaded`, detail: `It's in your Downloads folder and its SHA-256 matches (${hash.slice(0, 16)}…). Close this copy and run the new one.` });
+      await dialog.showMessageBox(win, { type: 'info', message: format('Librimmich v{version} is downloaded', { version: latest }), detail: format("It's in your Downloads folder and its SHA-256 matches ({hash}…). Close this copy and run the new one.", { hash: hash.slice(0, 16) }) });
       return { status: 'downloaded', latest };
     }
-    const go = await dialog.showMessageBox(win, { type: 'info', buttons: ['Install now', 'Later'], defaultId: 0, cancelId: 1, message: `${APP} v${latest} is downloaded and checked`, detail: `Its SHA-256 matches the published one (${hash.slice(0, 16)}…).\n\nInstall now closes ${APP} and opens the installer. Later leaves it in your Downloads folder to run whenever you like.` });
+    const go = await dialog.showMessageBox(win, { type: 'info', buttons: [format('Install now'), format('Later')], defaultId: 0, cancelId: 1, message: format('Librimmich v{version} is downloaded and checked', { version: latest }), detail: `${format('Its SHA-256 matches the published one ({hash}…).', { hash: hash.slice(0, 16) })}\n\n${format('Install now closes Librimmich and opens the installer. Later leaves it in your Downloads folder to run whenever you like.')}` });
     if (go.response !== 0) { shell.showItemInFolder(file); return { status: 'downloaded', latest }; }
     const err = await shell.openPath(file); // opened the way a double-click would, in its own window
-    if (err) throw new Error(`Couldn't open the installer: ${err}`);
+    if (err) throw new Error(format("Couldn't open the installer: {error}", { error: err }));
     app.quit();
     return { status: 'installing', latest };
   } catch (e) {
     setProgress(1);
-    if (manual) dialog.showErrorBox('Update failed', e.message);
+    if (manual) dialog.showErrorBox(format('Update failed'), translate(e.message));
     return { status: 'error', error: e.message };
   } finally { busy = false; }
 }
@@ -108,4 +136,4 @@ function startAutoUpdate() {
   setTimeout(() => checkForUpdates(false), 8000);
   setInterval(() => checkForUpdates(false), 6 * 60 * 60 * 1000);
 }
-module.exports = { checkForUpdates, startAutoUpdate, expectedHash };
+module.exports = { checkForUpdates, startAutoUpdate, expectedHash, setLanguage };
