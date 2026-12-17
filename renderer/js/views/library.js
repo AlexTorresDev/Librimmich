@@ -1,4 +1,4 @@
-import { h, icon, assetDate, fmtRange, plural, fmtBytes } from '../util.js';
+import { h, icon, assetDate, fmtRange, plural, fmtBytes, monthName } from '../util.js';
 import { getSort, sortControl, sortGroups, sizesFor } from '../sizes.js';
 import { api, personUrl, timelineMonths, searchAssets, fetchMany, thumbUrl, shuffle } from '../api.js';
 import { assetGrid, assetStream, monthStream } from '../grid.js';
@@ -8,7 +8,7 @@ import { heroBanner, coverCard, pageHeader, skeletons } from '../components.js';
 
 const LIB_KEY = 'librimmich.libMode';
 const getMode = () => { try { return localStorage.getItem(LIB_KEY) || 'all'; } catch { return 'all'; } };
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_NAMES = Array.from({ length: 12 }, (_, month) => monthName(new Date(Date.UTC(2020, month, 1))));
 let pendingJump = null; // month key to scroll to once Days view opens
 
 // Lazily fetch a cover photo for a date range as the card scrolls into view.
