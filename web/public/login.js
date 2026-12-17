@@ -1,10 +1,17 @@
 // Sign-in page: sends the email and password (or an API key) to the Librimmich web server, which checks them with Immich.
-import { language, setLanguage, t } from '../js/i18n.js';
+import { language, languages, setLanguage, t } from '../js/i18n.js';
 
 (function () {
   const $ = (id) => document.getElementById(id);
-  $('language').value = language;
-  $('language').onchange = (e) => setLanguage(e.target.value);
+  const languageSelect = $('language');
+  languageSelect.replaceChildren(...languages.map(({ code, name }) => {
+    const option = document.createElement('option');
+    option.value = code;
+    option.textContent = name;
+    option.selected = language === code;
+    return option;
+  }));
+  languageSelect.onchange = (e) => setLanguage(e.target.value);
   // people who signed in on this device before: tap one to fill in their email
   const KEY = 'librimmich.recentAccounts';
   const recent = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };

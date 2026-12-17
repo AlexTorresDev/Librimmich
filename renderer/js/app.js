@@ -1,5 +1,5 @@
 import { $, h, icon, toast } from './util.js';
-import { language, setLanguage, t } from './i18n.js';
+import { language, languages, setLanguage, t } from './i18n.js';
 import { photosView, mediaView, albumsView, albumView, peopleView, personView } from './views/library.js';
 import { TRANSITIONS } from './slideshow.js';
 import { searchView, parseSearchArg, searchHref, loadSaved } from './views/search.js';
@@ -223,10 +223,8 @@ async function showSettings({ firstRun = false, addAccount = false } = {}) {
   const ver = h('span', {}, 'Librimmich');
   window.bridge.version().then((v) => { ver.textContent = `Librimmich v${v}`; });
   const theme = h('select', {}, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Windows']].map(([v, l]) => h('option', { value: v, selected: (s.prefs.theme || 'dark') === v }, l)));
-  const lang = h('select', { value: language, onchange: (e) => setLanguage(e.target.value) }, [
-    h('option', { value: 'en', selected: language === 'en' }, 'English'),
-    h('option', { value: 'es', selected: language === 'es' }, 'Español'),
-  ]);
+  const lang = h('select', { value: language, onchange: (e) => setLanguage(e.target.value) },
+    languages.map(({ code, name }) => h('option', { value: code, selected: language === code }, name)));
   const folderLabel = h('small', {}, s.musicFolder ? `Using ${s.musicFolder}` : 'No folder chosen — a gentle generated ambient soundtrack plays instead.');
   const msg = h('div', { class: 'form-msg' });
   const addBox = h('div', { class: 'acct-addbox' },
@@ -267,7 +265,7 @@ async function showSettings({ firstRun = false, addAccount = false } = {}) {
         a.current ? h('span', { class: 'acct-in' }, 'In use')
           : h('span', { class: 'acct-btns' },
             h('button', { type: 'button', class: 'btn', onclick: () => switchTo(a.id) }, 'Switch'),
-            h('button', { type: 'button', class: 'icon-btn', title: 'Remove this account from this PC', html: icon('close', 16), onclick: async (e) => { if (!confirm(`Remove ${a.name || a.email || 'this account'} from this PC? You can add it again with its API key.`)) return; try { await window.bridge.removeAccount(a.id); e.target.closest('.acct-row').remove(); drawAccountChip(); } catch (err) { toast(err.message); } } })))),
+            h('button', { type: 'button', class: 'icon-btn', title: 'Remove this account from this PC', html: icon('close', 16), onclick: async (e) => { if (!confirm(t(`Remove ${a.name || a.email || 'this account'} from this PC? You can add it again with its API key.`))) return; try { await window.bridge.removeAccount(a.id); e.target.closest('.acct-row').remove(); drawAccountChip(); } catch (err) { toast(err.message); } } })))),
       adding ? null : h('button', { type: 'button', class: 'btn acct-addbtn', html: `${icon('plus', 16)} Add an account`, onclick: (e) => { adding = true; e.currentTarget.remove(); addBox.hidden = false; url.value = s.serverUrl; key.value = ''; key.placeholder = 'Paste the other person’s API key'; key.focus(); } })) : null,
     s.web ? null : addBox,
     s.web ? null : h('hr'),

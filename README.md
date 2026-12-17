@@ -44,6 +44,12 @@ npm run icon       # regenerate build/icon.ico + icon.png
 npm run ship -- "what changed" --bump   # build, publish the installers to librimmich-release, commit and push
 ```
 
+### Translations
+Language packs live in `renderer/lang/`. To add a language, add its code, display name and locale to
+`index.json`, then create a matching `<code>.json` file. Use the existing English UI text as each key;
+untranslated text falls back to English. Dynamic messages can use `{name}` placeholders in both the
+English key and translated value.
+
 ## Code signing
 Builds are unsigned. Signing needs a purchased certificate; set `CSC_LINK` and `CSC_KEY_PASSWORD` before building and electron-builder signs automatically.
 

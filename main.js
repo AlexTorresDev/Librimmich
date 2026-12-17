@@ -429,6 +429,13 @@ app.whenReady().then(() => {
   });
 
   const accountList = () => (settings.accounts || []).map((a) => ({ id: a.id, name: a.name, email: a.email, serverUrl: a.serverUrl, current: a === currentAccount() }));
+  ipcMain.handle('language:index', () => JSON.parse(fs.readFileSync(path.join(__dirname, 'renderer', 'lang', 'index.json'), 'utf8')));
+  ipcMain.handle('language:load', (_e, code) => {
+    const langDir = path.join(__dirname, 'renderer', 'lang');
+    const index = JSON.parse(fs.readFileSync(path.join(langDir, 'index.json'), 'utf8'));
+    if (!index.languages.some((language) => language.code === code)) throw new Error(`Unsupported language: ${code}`);
+    return JSON.parse(fs.readFileSync(path.join(langDir, `${code}.json`), 'utf8'));
+  });
   ipcMain.handle('settings:get', () => ({ serverUrl: settings.serverUrl, hasKey: !!settings.apiKey, musicFolder: settings.musicFolder, prefs: settings.prefs, accounts: accountList() }));
   ipcMain.handle('settings:save', async (_e, s) => {
     const before = `${settings.serverUrl}|${settings.apiKey}`;
