@@ -1,3 +1,5 @@
+import { language, t } from './i18n.js';
+
 export const $ = (s, r = document) => r.querySelector(s);
 
 // The pages build lists like [a, b, condition ? c : null]. The browser's own append/replaceChildren would print
@@ -21,11 +23,11 @@ export function h(tag, attrs = {}, ...kids) {
       }
     }
     else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
-    else el.setAttribute(k, v === true ? '' : v);
+    else el.setAttribute(k, v === true ? '' : ['title', 'placeholder', 'aria-label'].includes(k) ? t(v) : v);
   }
   for (const kid of kids.flat()) {
     if (kid == null || kid === false) continue;
-    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    el.append(kid.nodeType ? kid : document.createTextNode(t(kid)));
   }
   return el;
 }
@@ -108,12 +110,14 @@ export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t);
 
 export const assetDate = (a) => new Date(a.localDateTime || a.fileCreatedAt || a.createdAt);
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = Array.from({ length: 12 }, (_, month) =>
+  new Intl.DateTimeFormat(language === 'es' ? 'es-ES' : 'en-US', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, month, 1))));
 export const monthName = (d) => MONTHS[d.getUTCMonth()];
 // Immich's localDateTime is wall-clock time stored as if it were UTC, so read it with UTC getters.
 export const monthKey = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth()).padStart(2, '0')}`;
 export const monthLabel = (d) => `${monthName(d)} ${d.getUTCFullYear()}`;
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAYS = Array.from({ length: 7 }, (_, day) =>
+  new Intl.DateTimeFormat(language === 'es' ? 'es-ES' : 'en-US', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, 5, 7 + day))));
 export const dayLabel = (d) => `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${monthName(d)} ${d.getUTCFullYear()}`;
 export const fmtDay = (d) => `${d.getUTCDate()} ${monthName(d)} ${d.getUTCFullYear()}`;
 export const fmtDateTime = (a) => {
@@ -164,7 +168,7 @@ export function fmtBytes(n) {
   return `${v >= 100 || i < 2 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+export const plural = (n, one, many = one + 's') => `${n.toLocaleString(language === 'es' ? 'es-ES' : 'en-US')} ${t(n === 1 ? one : many)}`;
 
 export function toast(msg) {
   const t = h('div', { class: 'toast' }, msg);

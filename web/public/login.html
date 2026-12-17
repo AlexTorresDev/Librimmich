@@ -18,6 +18,7 @@
   <main class="card">
     <img class="logo" src="web/icon.png" alt="" width="72" height="72">
     <h1>Librimmich</h1>
+    <label class="language-label">Language<select id="language"><option value="en">English</option><option value="es">Español</option></select></label>
     <p class="lead" id="lead">Sign in with your Immich account</p>
     <div class="recent" id="recent"></div>
     <form id="form" autocomplete="on">
@@ -34,6 +35,6 @@
     </form>
     <button class="link" id="swap" type="button">Use an API key instead</button>
   </main>
-  <script src="web/login.js"></script>
+  <script type="module" src="web/login.js"></script>
 </body>
 </html>

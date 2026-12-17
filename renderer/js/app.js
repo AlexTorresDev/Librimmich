@@ -1,4 +1,5 @@
 import { $, h, icon, toast } from './util.js';
+import { language, setLanguage, t } from './i18n.js';
 import { photosView, mediaView, albumsView, albumView, peopleView, personView } from './views/library.js';
 import { TRANSITIONS } from './slideshow.js';
 import { searchView, parseSearchArg, searchHref, loadSaved } from './views/search.js';
@@ -130,7 +131,7 @@ async function route() {
       const res = await fn(wrap, m.slice(1));
       if (token !== navToken) { res?.destroy?.(); return; }
       current = res;
-      $('#page-title').textContent = res?.title || '';
+      $('#page-title').textContent = t(res?.title || '');
       $('#back-btn').style.visibility = res?.back ? 'visible' : 'hidden';
     } catch (e) {
       console.error('Page error:', e);
@@ -222,6 +223,10 @@ async function showSettings({ firstRun = false, addAccount = false } = {}) {
   const ver = h('span', {}, 'Librimmich');
   window.bridge.version().then((v) => { ver.textContent = `Librimmich v${v}`; });
   const theme = h('select', {}, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Windows']].map(([v, l]) => h('option', { value: v, selected: (s.prefs.theme || 'dark') === v }, l)));
+  const lang = h('select', { value: language, onchange: (e) => setLanguage(e.target.value) }, [
+    h('option', { value: 'en', selected: language === 'en' }, 'English'),
+    h('option', { value: 'es', selected: language === 'es' }, 'Español'),
+  ]);
   const folderLabel = h('small', {}, s.musicFolder ? `Using ${s.musicFolder}` : 'No folder chosen — a gentle generated ambient soundtrack plays instead.');
   const msg = h('div', { class: 'form-msg' });
   const addBox = h('div', { class: 'acct-addbox' },
@@ -271,6 +276,7 @@ async function showSettings({ firstRun = false, addAccount = false } = {}) {
     h('label', { class: 'check' }, capt, h('span', {}, 'Show captions (place and date) in slideshows')),
     h('label', { class: 'check' }, vids, h('span', {}, 'Include videos in slideshows')),
     field('Theme', theme),
+    field('Language', lang),
     h('label', { class: 'check' }, music, h('span', {}, 'Play music during slideshows')),
     h('div', { class: 'field desk-only' }, h('button', { type: 'button', class: 'btn', html: `${icon('music', 16)} Choose music folder…`, onclick: async () => {
       const n = await window.bridge.pickMusicFolder();

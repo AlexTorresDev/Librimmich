@@ -7,6 +7,8 @@ body { display: grid; place-items: center; padding: max(20px, env(safe-area-inse
 .logo { border-radius: 18px; display: block; margin: 0 auto 12px; }
 h1 { margin: 0; font-size: 26px; letter-spacing: -.3px; }
 .lead { margin: 4px 0 22px; color: var(--muted); }
+.language-label { margin: 0 0 14px; text-align: left; }
+.language-label select { height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); font: inherit; }
 form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
 #by-account, #by-key { display: flex; flex-direction: column; gap: 14px; } [hidden] { display: none !important; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
